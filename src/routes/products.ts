@@ -1,34 +1,51 @@
 import { Hono } from 'hono';
+import { zValidator } from '@hono/zod-validator';
 import { createDb } from '../lib/db';
 import { products } from '../db/schema';
 import { eq } from 'drizzle-orm';
+import { 
+  CreateProductSchema, 
+  UpdateProductSchema, 
+  GetProductsQuerySchema,
+  ProductResponseSchema,
+  ProductsResponseSchema,
+  ErrorResponseSchema 
+} from '../lib/schemas';
 
 const app = new Hono();
 
 // Get all products for a tenant
-app.get('/', async (c) => {
-  try {
-    const db = createDb(c.env);
-    const tenantId = c.req.query('tenantId');
-    
-    if (!tenantId) {
-      return c.json({ error: 'tenantId is required' }, 400);
-    }
+app.get('/', 
+  zValidator('query', GetProductsQuerySchema),
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const { tenantId, limit = 50, offset = 0 } = c.req.valid('query');
 
-    const allProducts = await db.select().from(products).where(eq(products.tenantId, tenantId));
-    
-    return c.json({ products: allProducts });
-  } catch (error) {
-    console.error('Error fetching products:', error);
-    return c.json({ error: 'Internal server error' }, 500);
+      const allProducts = await db.select()
+        .from(products)
+        .where(eq(products.tenantId, tenantId))
+        .limit(limit)
+        .offset(offset);
+      
+      return c.json({ products: allProducts });
+    } catch (error) {
+      console.error('Error fetching products:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
   }
-});
+);
 
 // Get a single product
 app.get('/:id', async (c) => {
   try {
     const db = createDb(c.env);
     const id = c.req.param('id');
+    
+    // Validate UUID format
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return c.json({ error: 'Invalid product ID format' }, 400);
+    }
     
     const product = await db.select().from(products).where(eq(products.id, id)).limit(1);
     
@@ -43,28 +60,94 @@ app.get('/:id', async (c) => {
   }
 });
 
-// Create a new product
-app.post('/', async (c) => {
+// Update a product
+app.put('/:id', 
+  zValidator('json', UpdateProductSchema),
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const id = c.req.param('id');
+      const body = c.req.valid('json');
+      
+      // Validate UUID format
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        return c.json({ error: 'Invalid product ID format' }, 400);
+      }
+      
+      // Check if product exists
+      const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
+      if (existingProduct.length === 0) {
+        return c.json({ error: 'Product not found' }, 404);
+      }
+      
+      // Update product
+      await db.update(products)
+        .set(body)
+        .where(eq(products.id, id));
+      
+      // Return updated product
+      const updatedProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
+      
+      return c.json({ product: updatedProduct[0] });
+    } catch (error) {
+      console.error('Error updating product:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  }
+);
+
+// Delete a product
+app.delete('/:id', async (c) => {
   try {
     const db = createDb(c.env);
-    const body = await c.req.json();
+    const id = c.req.param('id');
     
-    const newProduct = {
-      id: crypto.randomUUID(),
-      tenantId: body.tenantId,
-      title: body.title,
-      priceCents: body.priceCents,
-      imageKey: body.imageKey,
-      published: body.published ?? true,
-    };
+    // Validate UUID format
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return c.json({ error: 'Invalid product ID format' }, 400);
+    }
     
-    await db.insert(products).values(newProduct);
+    // Check if product exists
+    const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    if (existingProduct.length === 0) {
+      return c.json({ error: 'Product not found' }, 404);
+    }
     
-    return c.json({ product: newProduct }, 201);
+    // Delete product
+    await db.delete(products).where(eq(products.id, id));
+    
+    return c.json({ message: 'Product deleted successfully' });
   } catch (error) {
-    console.error('Error creating product:', error);
+    console.error('Error deleting product:', error);
     return c.json({ error: 'Internal server error' }, 500);
   }
 });
+
+// Create a new product
+app.post('/', 
+  zValidator('json', CreateProductSchema),
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const body = c.req.valid('json');
+      
+      const newProduct = {
+        id: crypto.randomUUID(),
+        tenantId: body.tenantId,
+        title: body.title,
+        priceCents: body.priceCents,
+        imageKey: body.imageKey,
+        published: body.published ?? true,
+      };
+      
+      await db.insert(products).values(newProduct);
+      
+      return c.json({ product: newProduct }, 201);
+    } catch (error) {
+      console.error('Error creating product:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  }
+);
 
 export { app as products };

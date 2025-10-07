@@ -132,8 +132,13 @@ show_usage() {
     echo "  status      Show deployment status"
     echo "  logs        Show deployment logs"
     echo ""
+    echo "Testing Commands:"
+    echo "  test        Run all tests with Vitest"
+    echo "  test:ui     Run tests with interactive UI"
+    echo "  test:run    Run tests once (CI mode)"
+    echo "  test:coverage Run tests with coverage report"
+    echo ""
     echo "Utility Commands:"
-    echo "  test        Run tests (when available)"
     echo "  clean      Clean build artifacts"
     echo "  help        Show this help message"
     echo ""
@@ -218,14 +223,32 @@ run_deploy_command() {
     esac
 }
 
-# Test command
+# Test commands
 run_test() {
-    print_status "Running tests..."
-    if [ -f "package.json" ] && grep -q '"test"' package.json; then
-        npm test
-    else
-        print_warning "No tests configured yet"
-    fi
+    local test_type="${2:-all}"
+    case $test_type in
+        "all"|"")
+            print_status "Running all tests with Vitest..."
+            npm test
+            ;;
+        "ui")
+            print_status "Starting Vitest UI..."
+            npm run test:ui
+            ;;
+        "run")
+            print_status "Running tests once (CI mode)..."
+            npm run test:run
+            ;;
+        "coverage")
+            print_status "Running tests with coverage..."
+            npm run test:coverage
+            ;;
+        *)
+            print_error "Unknown test command: $test_type"
+            echo "Available test commands: all, ui, run, coverage"
+            exit 1
+            ;;
+    esac
 }
 
 # Clean command
@@ -293,7 +316,16 @@ case "${1:-}" in
         ./scripts/env.sh sync
         ;;
     "test")
-        run_test
+        run_test "$@"
+        ;;
+    "test:ui")
+        run_test "ui"
+        ;;
+    "test:run")
+        run_test "run"
+        ;;
+    "test:coverage")
+        run_test "coverage"
         ;;
     "clean")
         run_clean

@@ -67,8 +67,13 @@ This directory contains comprehensive development automation scripts for the Sho
 - Database existence validation
 - Hot reload development server
 - Real-time error reporting
+- API documentation at `/api/docs`
+- Interactive Swagger UI
 
-**Output**: Development server at `http://localhost:8787`
+**Output**: 
+- Development server at `http://localhost:8787`
+- API documentation at `http://localhost:8787/api/docs`
+- Database studio at `https://local.drizzle.studio`
 
 ### Database Script: `db.sh`
 **Purpose**: Comprehensive database management
@@ -90,6 +95,30 @@ This directory contains comprehensive development automation scripts for the Sho
 - Clear warnings for data loss
 - Database existence validation
 - Error handling with helpful messages
+
+### Testing Scripts
+**Purpose**: Comprehensive testing with Vitest framework
+
+```bash
+# Run all tests
+npm test
+
+# Run tests with interactive UI
+npm run test:ui
+
+# Run tests once (CI mode)
+npm run test:run
+
+# Run tests with coverage
+npm run test:coverage
+```
+
+**Features**:
+- **Vitest Framework**: Fast testing with Cloudflare Workers simulation
+- **Full API Coverage**: All endpoints tested with various scenarios
+- **Interactive UI**: Visual test interface with `npm run test:ui`
+- **Type Safety**: Tests run in actual Cloudflare Workers environment
+- **Database Testing**: Full database operations tested
 
 ### Deployment Script: `deploy.sh`
 **Purpose**: Cloudflare Workers deployment management

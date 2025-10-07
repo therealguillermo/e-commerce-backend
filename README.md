@@ -1,27 +1,33 @@
-# Shop Edge - Multi-Tenant E-commerce API
+# Shop Edge - Complete Backend API Template
 
-A modern, scalable multi-tenant e-commerce API built with Cloudflare Workers, Hono, and Drizzle ORM. Designed for high performance and global distribution with built-in tenant isolation and comprehensive development tooling.
+A production-ready, comprehensive backend API template built with **Hono + Chanfana + D1 + Vitest**. Features complete validation, testing, documentation, and development tooling for building scalable e-commerce APIs.
 
-## 🚀 Features
+## 🚀 Complete Template Features
 
-- **Multi-tenant Architecture**: Complete tenant isolation with subdomain-based routing
-- **Global Performance**: Built on Cloudflare Workers for edge computing
-- **Type-Safe Database**: Drizzle ORM with SQLite (D1) for reliable data management
-- **Developer Experience**: Comprehensive tooling and automated setup scripts
-- **Scalable Storage**: R2 for assets, KV for tenant data, D1 for structured data
-- **Production Ready**: Built-in monitoring, logging, and deployment automation
+- **🏗️ Hono Framework**: Fast, lightweight web framework with middleware support
+- **📚 OpenAPI Documentation**: Auto-generated API docs with Swagger UI
+- **✅ Request/Response Validation**: Runtime type safety with Zod schemas
+- **🧪 Comprehensive Testing**: Full test coverage with Vitest
+- **🗄️ Type-Safe Database**: Drizzle ORM with SQLite (D1) for reliable data management
+- **🌐 Global Performance**: Built on Cloudflare Workers for edge computing
+- **🛠️ Developer Experience**: Complete tooling with hot reload, testing UI, and database studio
+- **📖 Interactive Documentation**: Swagger UI for API exploration
+- **🔒 Production Ready**: Built-in error handling, validation, and monitoring
 
-## 🛠 Tech Stack
+## 🛠 Complete Tech Stack
 
 | Component | Technology | Purpose |
 |-----------|------------|---------|
 | **Runtime** | Cloudflare Workers | Edge computing platform |
 | **Framework** | Hono | Fast, lightweight web framework |
+| **Validation** | Zod + @hono/zod-validator | Runtime type safety and validation |
+| **Documentation** | OpenAPI 3.0 + Swagger UI | Auto-generated API documentation |
+| **Testing** | Vitest + Miniflare | Fast testing with Cloudflare Workers simulation |
 | **Database** | Cloudflare D1 (SQLite) | Serverless SQLite database |
 | **ORM** | Drizzle ORM | Type-safe database operations |
 | **Storage** | Cloudflare R2 | Object storage for assets |
 | **Cache** | Cloudflare KV | Key-value store for tenant data |
-| **Language** | TypeScript | Type-safe development |
+| **Language** | TypeScript | End-to-end type safety |
 | **Build** | esbuild | Fast bundling and compilation |
 | **Deployment** | Wrangler CLI | Cloudflare Workers deployment |
 
@@ -145,6 +151,13 @@ Once set up, your typical development workflow will be:
 - `./scripts/start.sh status` - Show deployment status
 - `./scripts/start.sh logs` - Show deployment logs
 
+### Testing Scripts
+
+- `npm test` - Run all tests with Vitest
+- `npm run test:ui` - Run tests with interactive UI
+- `npm run test:run` - Run tests once (CI mode)
+- `npm run test:coverage` - Run tests with coverage report
+
 ### NPM Scripts (Alternative)
 
 - `npm run dev` - Start development server with hot reload
@@ -154,7 +167,7 @@ Once set up, your typical development workflow will be:
 - `npm run db:studio` - Open Drizzle Studio for database management
 - `npm run build` - Build the project for production
 
-## 🔌 API Endpoints
+## 🔌 Complete API Endpoints
 
 ### Health & Status
 | Method | Endpoint | Description |
@@ -162,12 +175,42 @@ Once set up, your typical development workflow will be:
 | `GET` | `/` | Basic health check with timestamp |
 | `GET` | `/api/health` | Detailed API health status |
 
-### Products API
+### Products API (Full CRUD)
 | Method | Endpoint | Description | Parameters |
 |--------|----------|-------------|------------|
-| `GET` | `/api/products` | Get all products for a tenant | `tenantId` (query) |
+| `GET` | `/api/products` | Get all products for a tenant | `tenantId` (query), `limit`, `offset` |
 | `GET` | `/api/products/{id}` | Get a specific product | `id` (path) |
-| `POST` | `/api/products` | Create a new product | JSON body |
+| `POST` | `/api/products` | Create a new product | JSON body (validated) |
+| `PUT` | `/api/products/{id}` | Update a product | JSON body (validated) |
+| `DELETE` | `/api/products/{id}` | Delete a product | `id` (path) |
+
+### Documentation & Testing
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/docs` | Interactive Swagger UI |
+| `GET` | `/api/doc` | OpenAPI JSON specification |
+
+## 🎯 Complete Template Features
+
+### **Request/Response Validation** ✅
+- **Zod Schemas**: Runtime type safety for all API endpoints
+- **Automatic Validation**: Invalid requests are rejected with clear error messages
+- **Type Safety**: End-to-end TypeScript with validated data
+
+### **Interactive API Documentation** 📚
+- **Swagger UI**: Visit `http://localhost:8787/api/docs` for interactive documentation
+- **OpenAPI 3.0**: Auto-generated specification at `/api/doc`
+- **Test Endpoints**: Try API calls directly in the browser
+
+### **Comprehensive Testing** 🧪
+- **Vitest Framework**: Fast testing with Cloudflare Workers simulation
+- **Full Coverage**: All endpoints tested with various scenarios
+- **Interactive UI**: Run `npm run test:ui` for visual test interface
+
+### **Development Tools** 🛠️
+- **Hot Reload**: Instant feedback during development
+- **Database Studio**: Visual database management with Drizzle Studio
+- **API Testing**: Interactive HTML interface for endpoint testing
 
 ### Example API Usage
 
@@ -175,10 +218,19 @@ Once set up, your typical development workflow will be:
 # Health check
 curl http://localhost:8787/
 
+# View interactive API documentation
+open http://localhost:8787/api/docs
+
+# Run tests
+npm test
+
+# Run tests with UI
+npm run test:ui
+
 # Get products for a tenant
 curl "http://localhost:8787/api/products?tenantId=tenant-1"
 
-# Create a new product
+# Create a new product (with validation)
 curl -X POST http://localhost:8787/api/products \
   -H "Content-Type: application/json" \
   -d '{

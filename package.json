@@ -9,22 +9,31 @@
     "db:migrate": "wrangler d1 migrations apply shop-edge-db",
     "db:studio": "drizzle-kit studio",
     "build": "esbuild src/index.ts --bundle --format=esm --outfile=dist/index.mjs --external:@cloudflare/workers-types",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest",
+    "test:ui": "vitest --ui",
+    "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@hono/zod-openapi": "^1.1.3",
+    "@hono/zod-validator": "^0.7.3",
+    "@vitest/ui": "^3.2.4",
     "better-sqlite3": "^12.4.1",
+    "chanfana": "^2.8.2",
     "drizzle-orm": "^0.44.6",
     "hono": "^4.9.9",
+    "vitest": "^3.2.4",
     "zod": "^4.1.11"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251004.0",
     "drizzle-kit": "^0.31.5",
     "esbuild": "^0.25.10",
+    "miniflare": "^4.20251001.0",
     "typescript": "^5.9.3"
   }
 }
