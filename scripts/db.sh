@@ -127,6 +127,20 @@ apply_migrations() {
 open_studio() {
     print_status "Opening Drizzle Studio..."
     print_warning "This will open a web interface for database management"
+    
+    # Check if better-sqlite3 is installed
+    if ! npm list better-sqlite3 &> /dev/null; then
+        print_warning "better-sqlite3 not found. Installing..."
+        npm install better-sqlite3
+    fi
+    
+    # Check if local D1 state exists
+    if [ ! -d ".wrangler/state/v3/d1/miniflare-D1DatabaseObject" ]; then
+        print_warning "Local D1 state not found. Starting dev server first to create local database..."
+        print_status "Please run './scripts/start.sh dev' first to create the local database, then try again."
+        exit 1
+    fi
+    
     npm run db:studio
 }
 
@@ -158,10 +172,26 @@ show_status() {
     
     # Check if database exists
     if wrangler d1 list | grep -q "shop-edge-db"; then
-        print_success "Database 'shop-edge-db' exists"
+        print_success "Remote database 'shop-edge-db' exists"
     else
-        print_error "Database 'shop-edge-db' not found"
+        print_error "Remote database 'shop-edge-db' not found"
         exit 1
+    fi
+    
+    # Check if local D1 state exists
+    if [ -d ".wrangler/state/v3/d1/miniflare-D1DatabaseObject" ]; then
+        print_success "Local D1 database state exists"
+        print_status "Local database file: .wrangler/state/v3/d1/miniflare-D1DatabaseObject/"
+    else
+        print_warning "Local D1 database state not found"
+        print_status "Run './scripts/start.sh dev' to create local database"
+    fi
+    
+    # Check if better-sqlite3 is installed
+    if npm list better-sqlite3 &> /dev/null; then
+        print_success "better-sqlite3 is installed (Drizzle Studio ready)"
+    else
+        print_warning "better-sqlite3 not installed - Drizzle Studio may not work"
     fi
     
     # Show pending migrations
@@ -186,7 +216,7 @@ seed_database() {
     
     # Create sample products
     wrangler d1 execute shop-edge-db --command="
-        INSERT OR IGNORE INTO products (id, tenantId, title, priceCents, published) VALUES
+        INSERT OR IGNORE INTO products (id, tenant_id, title, price_cents, published) VALUES
         ('product-1', 'tenant-1', 'Sample Product 1', 1999, 1),
         ('product-2', 'tenant-1', 'Sample Product 2', 2999, 1),
         ('product-3', 'tenant-1', 'Sample Product 3', 3999, 0);

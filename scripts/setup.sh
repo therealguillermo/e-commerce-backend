@@ -105,6 +105,16 @@ else
     exit 1
 fi
 
+# Install additional dependencies for Drizzle Studio
+print_status "Installing Drizzle Studio dependencies..."
+npm install better-sqlite3
+
+if [ $? -eq 0 ]; then
+    print_success "Drizzle Studio dependencies installed successfully"
+else
+    print_warning "Failed to install better-sqlite3 - Drizzle Studio may not work properly"
+fi
+
 # Check if Wrangler is installed globally
 if ! command -v wrangler &> /dev/null; then
     print_warning "Wrangler CLI is not installed globally"

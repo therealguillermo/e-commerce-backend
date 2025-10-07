@@ -79,6 +79,12 @@ if [ ! -d "node_modules" ]; then
     npm install
 fi
 
+# Check if better-sqlite3 is installed (required for Drizzle Studio)
+if ! npm list better-sqlite3 &> /dev/null; then
+    print_warning "better-sqlite3 not found. Installing..."
+    npm install better-sqlite3
+fi
+
 # Check if user is logged into Cloudflare
 if ! wrangler whoami &> /dev/null; then
     print_error "Not logged into Cloudflare. Please run 'wrangler login' first."
@@ -93,6 +99,8 @@ fi
 
 print_status "Starting development server..."
 print_status "Server will be available at: http://localhost:8787"
+print_status "Local D1 database will be created in .wrangler/state/v3/d1/"
+print_status "Drizzle Studio will be available at: https://local.drizzle.studio"
 print_status "Press Ctrl+C to stop the server"
 echo ""
 

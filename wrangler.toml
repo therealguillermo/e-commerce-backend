@@ -5,6 +5,8 @@ compatibility_date = "2025-10-04"
 [[d1_databases]]
 binding = "DB"                 # available as env.DB
 database_name = "shop-edge-db"
+database_id = "34216a43-0fb1-45f8-ac05-7e8b1bd8931b"
+migrations_dir = "drizzle"
 
 [[kv_namespaces]]
 binding = "TENANT_KV"          # env.TENANT_KV

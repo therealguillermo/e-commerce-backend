@@ -41,6 +41,13 @@
 #   status      - Show deployment status and information
 #   logs        - Display real-time deployment logs
 #
+# ENVIRONMENT COMMANDS:
+#   env:switch  - Switch between local and remote environments
+#   env:migrate - Apply migrations to specified environment
+#   env:seed    - Seed data to specified environment
+#   env:status  - Show environment status
+#   env:sync    - Sync local and remote schemas
+#
 # UTILITY COMMANDS:
 #   test        - Run project tests (when available)
 #   help        - Show comprehensive help information
@@ -269,6 +276,21 @@ case "${1:-}" in
         ;;
     "logs")
         run_deploy_command "logs"
+        ;;
+    "env:switch")
+        ./scripts/env.sh switch "${2:-local}"
+        ;;
+    "env:migrate")
+        ./scripts/env.sh migrate "${2:-local}"
+        ;;
+    "env:seed")
+        ./scripts/env.sh seed "${2:-local}"
+        ;;
+    "env:status")
+        ./scripts/env.sh status
+        ;;
+    "env:sync")
+        ./scripts/env.sh sync
         ;;
     "test")
         run_test
