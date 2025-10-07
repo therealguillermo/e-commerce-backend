@@ -1,0 +1,29 @@
+{
+  "name": "shop-edge",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "wrangler d1 migrations apply shop-edge-db",
+    "db:studio": "drizzle-kit studio",
+    "build": "esbuild src/index.ts --bundle --format=esm --outfile=dist/index.mjs --external:@cloudflare/workers-types",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "drizzle-orm": "^0.44.6",
+    "hono": "^4.9.9",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251004.0",
+    "drizzle-kit": "^0.31.5",
+    "esbuild": "^0.25.10",
+    "typescript": "^5.9.3"
+  }
+}
