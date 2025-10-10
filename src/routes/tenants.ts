@@ -1,0 +1,278 @@
+import { Hono } from 'hono';
+import { zValidator } from '@hono/zod-validator';
+import { createDb } from '../lib/db';
+import { tenants, users } from '../db/schema';
+import { eq, and } from 'drizzle-orm';
+import { 
+  CreateTenantSchema,
+  TenantSchema,
+  CreateUserSchema,
+  UserSchema,
+  RegisterSchema,
+  AuthResponseSchema
+} from '../lib/schemas';
+import { 
+  hashPassword, 
+  generateAccessToken, 
+  generateRefreshToken,
+  normalizeEmail,
+  checkAuthRateLimit,
+  recordAuthAttempt
+} from '../lib/auth';
+import { authMiddleware, requireRole } from '../lib/middleware';
+
+const app = new Hono();
+
+// Register a new tenant with owner user
+app.post('/register',
+  zValidator('json', RegisterSchema),
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const { tenantName, email, password } = c.req.valid('json');
+      
+      // Rate limiting check
+      const normalizedEmail = normalizeEmail(email);
+      const rateLimit = checkAuthRateLimit(normalizedEmail);
+      
+      if (!rateLimit.allowed) {
+        return c.json({ 
+          error: 'Too many registration attempts. Please try again later.',
+          retryAfter: 15 * 60 // 15 minutes
+        }, 429);
+      }
+      
+      // Check if email already exists across all tenants
+      const existingUser = await db.select()
+        .from(users)
+        .where(eq(users.email, normalizedEmail))
+        .limit(1);
+      
+      if (existingUser.length > 0) {
+        recordAuthAttempt(normalizedEmail, false);
+        return c.json({ error: 'Email already registered' }, 409);
+      }
+      
+      // Create tenant
+      const tenantId = crypto.randomUUID();
+      const newTenant = {
+        id: tenantId,
+        name: tenantName,
+        createdAt: Math.floor(Date.now() / 1000)
+      };
+      
+      await db.insert(tenants).values(newTenant);
+      
+      // Create owner user
+      const userId = crypto.randomUUID();
+      const passwordHash = await hashPassword(password);
+      
+      const newUser = {
+        id: userId,
+        tenantId: tenantId,
+        email: normalizedEmail,
+        passwordHash: passwordHash,
+        role: 'owner' as const,
+        createdAt: Math.floor(Date.now() / 1000)
+      };
+      
+      await db.insert(users).values(newUser);
+      
+      // Generate tokens
+      const tokenPayload = {
+        userId: userId,
+        tenantId: tenantId,
+        email: normalizedEmail,
+        role: 'owner' as const
+      };
+      
+      const accessToken = await generateAccessToken(tokenPayload);
+      const refreshToken = await generateRefreshToken(tokenPayload);
+      
+      // Record successful attempt
+      recordAuthAttempt(normalizedEmail, true);
+      
+      return c.json({
+        accessToken,
+        refreshToken,
+        user: {
+          id: userId,
+          tenantId: tenantId,
+          email: normalizedEmail,
+          role: 'owner',
+          createdAt: newUser.createdAt
+        },
+        tenant: {
+          id: tenantId,
+          name: tenantName,
+          createdAt: newTenant.createdAt
+        }
+      }, 201);
+      
+    } catch (error) {
+      console.error('Error registering tenant:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  }
+);
+
+// Get tenant information (requires authentication)
+app.get('/:tenantId',
+  authMiddleware,
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const tenantId = c.req.param('tenantId');
+      const user = c.get('user');
+      
+      // Ensure user can only access their own tenant
+      if (user.tenantId !== tenantId) {
+        return c.json({ error: 'Access denied' }, 403);
+      }
+      
+      const tenant = await db.select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      
+      if (tenant.length === 0) {
+        return c.json({ error: 'Tenant not found' }, 404);
+      }
+      
+      return c.json({ tenant: tenant[0] });
+    } catch (error) {
+      console.error('Error fetching tenant:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  }
+);
+
+// Update tenant information (requires owner role)
+app.put('/:tenantId',
+  authMiddleware,
+  requireRole(['owner']),
+  zValidator('json', CreateTenantSchema),
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const tenantId = c.req.param('tenantId');
+      const { name } = c.req.valid('json');
+      const user = c.get('user');
+      
+      // Ensure user can only update their own tenant
+      if (user.tenantId !== tenantId) {
+        return c.json({ error: 'Access denied' }, 403);
+      }
+      
+      // Update tenant
+      await db.update(tenants)
+        .set({ name })
+        .where(eq(tenants.id, tenantId));
+      
+      // Return updated tenant
+      const updatedTenant = await db.select()
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1);
+      
+      return c.json({ tenant: updatedTenant[0] });
+    } catch (error) {
+      console.error('Error updating tenant:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  }
+);
+
+// Get tenant users (requires admin or owner role)
+app.get('/:tenantId/users',
+  authMiddleware,
+  requireRole(['owner', 'admin']),
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const tenantId = c.req.param('tenantId');
+      const user = c.get('user');
+      
+      // Ensure user can only access their own tenant
+      if (user.tenantId !== tenantId) {
+        return c.json({ error: 'Access denied' }, 403);
+      }
+      
+      const tenantUsers = await db.select({
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        createdAt: users.createdAt
+      })
+      .from(users)
+      .where(eq(users.tenantId, tenantId));
+      
+      return c.json({ users: tenantUsers });
+    } catch (error) {
+      console.error('Error fetching tenant users:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  }
+);
+
+// Create new user in tenant (requires admin or owner role)
+app.post('/:tenantId/users',
+  authMiddleware,
+  requireRole(['owner', 'admin']),
+  zValidator('json', CreateUserSchema),
+  async (c) => {
+    try {
+      const db = createDb(c.env);
+      const tenantId = c.req.param('tenantId');
+      const { email, password, role } = c.req.valid('json');
+      const user = c.get('user');
+      
+      // Ensure user can only create users in their own tenant
+      if (user.tenantId !== tenantId) {
+        return c.json({ error: 'Access denied' }, 403);
+      }
+      
+      // Check if email already exists in this tenant
+      const normalizedEmail = normalizeEmail(email);
+      const existingUser = await db.select()
+        .from(users)
+        .where(and(eq(users.tenantId, tenantId), eq(users.email, normalizedEmail)))
+        .limit(1);
+      
+      if (existingUser.length > 0) {
+        return c.json({ error: 'Email already exists in this tenant' }, 409);
+      }
+      
+      // Create new user
+      const userId = crypto.randomUUID();
+      const passwordHash = await hashPassword(password);
+      
+      const newUser = {
+        id: userId,
+        tenantId: tenantId,
+        email: normalizedEmail,
+        passwordHash: passwordHash,
+        role: role,
+        createdAt: Math.floor(Date.now() / 1000)
+      };
+      
+      await db.insert(users).values(newUser);
+      
+      return c.json({
+        user: {
+          id: userId,
+          tenantId: tenantId,
+          email: normalizedEmail,
+          role: role,
+          createdAt: newUser.createdAt
+        }
+      }, 201);
+      
+    } catch (error) {
+      console.error('Error creating user:', error);
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  }
+);
+
+export { app as tenants };

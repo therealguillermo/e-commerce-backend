@@ -4,40 +4,94 @@ import { z } from 'zod';
 export const ProductSchema = z.object({
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
+  siteId: z.string().uuid(),
+  slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
-  priceCents: z.number().int().min(0, 'Price must be positive'),
-  imageKey: z.string().optional(),
-  published: z.boolean().default(true),
+  description: z.string().optional(),
+  status: z.enum(['draft', 'active', 'archived']).default('draft'),
+  createdAt: z.number().int().positive(),
+  updatedAt: z.number().int().positive(),
+  deletedAt: z.number().int().positive().optional(),
 });
 
 export const CreateProductSchema = z.object({
   tenantId: z.string().uuid('Invalid tenant ID format'),
+  siteId: z.string().uuid('Invalid site ID format'),
+  slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
-  priceCents: z.number().int().min(0, 'Price must be positive'),
-  imageKey: z.string().optional(),
-  published: z.boolean().default(true),
+  description: z.string().optional(),
+  status: z.enum(['draft', 'active', 'archived']).default('draft'),
 });
 
 export const UpdateProductSchema = z.object({
+  slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long').optional(),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long').optional(),
-  priceCents: z.number().int().min(0, 'Price must be positive').optional(),
-  imageKey: z.string().optional(),
-  published: z.boolean().optional(),
+  description: z.string().optional(),
+  status: z.enum(['draft', 'active', 'archived']).optional(),
 });
 
 // Tenant schemas
 export const TenantSchema = z.object({
   id: z.string().uuid(),
-  subdomain: z.string().min(1, 'Subdomain is required').max(63, 'Subdomain too long'),
   name: z.string().min(1, 'Name is required').max(255, 'Name too long'),
-  plan: z.enum(['free', 'pro', 'enterprise']).default('free'),
   createdAt: z.number().int().positive(),
 });
 
 export const CreateTenantSchema = z.object({
-  subdomain: z.string().min(1, 'Subdomain is required').max(63, 'Subdomain too long'),
   name: z.string().min(1, 'Name is required').max(255, 'Name too long'),
-  plan: z.enum(['free', 'pro', 'enterprise']).default('free'),
+});
+
+// User schemas
+export const UserSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  email: z.string().email('Invalid email format'),
+  role: z.enum(['owner', 'admin', 'staff']),
+  createdAt: z.number().int().positive(),
+});
+
+export const CreateUserSchema = z.object({
+  tenantId: z.string().uuid('Invalid tenant ID format'),
+  email: z.string().email('Invalid email format'),
+  password: z.string().min(8, 'Password must be at least 8 characters')
+    .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, 
+           'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'),
+  role: z.enum(['owner', 'admin', 'staff']).default('staff'),
+});
+
+// Authentication schemas
+export const LoginSchema = z.object({
+  email: z.string().email('Invalid email format'),
+  password: z.string().min(1, 'Password is required'),
+  tenantId: z.string().uuid('Invalid tenant ID format'),
+});
+
+export const RegisterSchema = z.object({
+  tenantName: z.string().min(1, 'Tenant name is required').max(255, 'Tenant name too long'),
+  email: z.string().email('Invalid email format'),
+  password: z.string().min(8, 'Password must be at least 8 characters')
+    .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, 
+           'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'),
+});
+
+export const RefreshTokenSchema = z.object({
+  refreshToken: z.string().min(1, 'Refresh token is required'),
+});
+
+export const AuthResponseSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  user: UserSchema,
+  tenant: TenantSchema,
+});
+
+export const JWTPayloadSchema = z.object({
+  userId: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  email: z.string().email(),
+  role: z.enum(['owner', 'admin', 'staff']),
+  iat: z.number(),
+  exp: z.number(),
 });
 
 // Query parameter schemas
@@ -73,6 +127,13 @@ export type CreateProduct = z.infer<typeof CreateProductSchema>;
 export type UpdateProduct = z.infer<typeof UpdateProductSchema>;
 export type Tenant = z.infer<typeof TenantSchema>;
 export type CreateTenant = z.infer<typeof CreateTenantSchema>;
+export type User = z.infer<typeof UserSchema>;
+export type CreateUser = z.infer<typeof CreateUserSchema>;
+export type Login = z.infer<typeof LoginSchema>;
+export type Register = z.infer<typeof RegisterSchema>;
+export type RefreshToken = z.infer<typeof RefreshTokenSchema>;
+export type AuthResponse = z.infer<typeof AuthResponseSchema>;
+export type JWTPayload = z.infer<typeof JWTPayloadSchema>;
 export type GetProductsQuery = z.infer<typeof GetProductsQuerySchema>;
 export type ProductResponse = z.infer<typeof ProductResponseSchema>;
 export type ProductsResponse = z.infer<typeof ProductsResponseSchema>;

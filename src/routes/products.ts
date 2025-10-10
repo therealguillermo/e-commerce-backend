@@ -80,9 +80,14 @@ app.put('/:id',
         return c.json({ error: 'Product not found' }, 404);
       }
       
-      // Update product
+      // Update product with timestamp
+      const updateData = {
+        ...body,
+        updatedAt: Math.floor(Date.now() / 1000)
+      };
+      
       await db.update(products)
-        .set(body)
+        .set(updateData)
         .where(eq(products.id, id));
       
       // Return updated product
@@ -131,13 +136,17 @@ app.post('/',
       const db = createDb(c.env);
       const body = c.req.valid('json');
       
+      const now = Math.floor(Date.now() / 1000);
       const newProduct = {
         id: crypto.randomUUID(),
         tenantId: body.tenantId,
+        siteId: body.siteId,
+        slug: body.slug,
         title: body.title,
-        priceCents: body.priceCents,
-        imageKey: body.imageKey,
-        published: body.published ?? true,
+        description: body.description,
+        status: body.status ?? 'draft',
+        createdAt: now,
+        updatedAt: now,
       };
       
       await db.insert(products).values(newProduct);
