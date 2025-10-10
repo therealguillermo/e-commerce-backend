@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { createDb } from '../lib/db';
-import { tenants, users } from '../db/schema';
+import { createDb } from '../../lib/database/db';
+import { tenants, users } from '../../db/schema';
 import { eq, and } from 'drizzle-orm';
 import { 
   CreateTenantSchema,
@@ -10,7 +10,7 @@ import {
   UserSchema,
   RegisterSchema,
   AuthResponseSchema
-} from '../lib/schemas';
+} from '../../lib/validation/schemas';
 import { 
   hashPassword, 
   generateAccessToken, 
@@ -18,8 +18,8 @@ import {
   normalizeEmail,
   checkAuthRateLimit,
   recordAuthAttempt
-} from '../lib/auth';
-import { authMiddleware, requireRole } from '../lib/middleware';
+} from '../../auth/utils/auth';
+import { authMiddleware, requireRole } from '../../auth/middleware/auth';
 
 const app = new Hono();
 

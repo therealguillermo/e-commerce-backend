@@ -1,14 +1,14 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { createDb } from '../lib/db';
-import { users, tenants } from '../db/schema';
+import { createDb } from '../../lib/database/db';
+import { users, tenants } from '../../db/schema';
 import { eq, and } from 'drizzle-orm';
 import { 
   LoginSchema,
   RefreshTokenSchema,
   AuthResponseSchema
-} from '../lib/schemas';
+} from '../../lib/validation/schemas';
 import { 
   verifyPassword, 
   hashPassword,
@@ -18,8 +18,8 @@ import {
   normalizeEmail,
   checkAuthRateLimit,
   recordAuthAttempt
-} from '../lib/auth';
-import { authMiddleware } from '../lib/middleware';
+} from '../utils/auth';
+import { authMiddleware } from '../middleware/auth';
 
 const app = new Hono();
 

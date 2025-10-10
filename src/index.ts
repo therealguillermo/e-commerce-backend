@@ -3,9 +3,9 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 
 // Import your routes here
-import { products } from './routes/products';
-import { tenants } from './routes/tenants';
-import { auth } from './routes/auth';
+import { products } from './products';
+import { tenants } from './tenants';
+import { auth } from './auth';
 import { openApiApp } from './lib/openapi';
 
 const app = new Hono();

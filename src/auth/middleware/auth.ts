@@ -1,6 +1,6 @@
 import type { Context, Next } from 'hono';
-import { verifyAccessToken } from './auth';
-import type { JWTPayload } from './schemas';
+import { verifyAccessToken } from '../utils/auth';
+import type { JWTPayload } from '../../lib/validation/schemas';
 
 // Extend Hono's context to include user information
 declare module 'hono' {

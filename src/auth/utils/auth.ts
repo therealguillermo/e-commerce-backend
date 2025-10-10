@@ -1,22 +1,59 @@
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { SignJWT, jwtVerify } from 'jose';
-import type { JWTPayload } from './schemas';
+import type { JWTPayload } from '../../lib/validation/schemas';
 
-// JWT configuration
-const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-in-production';
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-super-secret-refresh-key-change-in-production';
+// JWT configuration - these should be set in wrangler.toml or environment
+const JWT_SECRET = 'your-super-secret-jwt-key-change-in-production';
+const JWT_REFRESH_SECRET = 'your-super-secret-refresh-key-change-in-production';
 const JWT_EXPIRES_IN = '15m';
 const JWT_REFRESH_EXPIRES_IN = '7d';
 
-// Password utilities
+// Password utilities using Web Crypto API with salt (Cloudflare Workers compatible)
 export const hashPassword = async (password: string): Promise<string> => {
-  const saltRounds = 12; // High security salt rounds
-  return await bcrypt.hash(password, saltRounds);
+  // Generate a random salt
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  
+  // Combine password and salt
+  const encoder = new TextEncoder();
+  const passwordData = encoder.encode(password);
+  const saltedData = new Uint8Array(passwordData.length + salt.length);
+  saltedData.set(passwordData);
+  saltedData.set(salt, passwordData.length);
+  
+  // Hash the salted password
+  const hashBuffer = await crypto.subtle.digest('SHA-256', saltedData);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+  
+  // Combine salt and hash for storage
+  const saltHex = Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join('');
+  return `${saltHex}:${hashHex}`;
 };
 
-export const verifyPassword = async (password: string, hash: string): Promise<boolean> => {
-  return await bcrypt.compare(password, hash);
+export const verifyPassword = async (password: string, storedHash: string): Promise<boolean> => {
+  try {
+    const [saltHex, hashHex] = storedHash.split(':');
+    if (!saltHex || !hashHex) return false;
+    
+    // Convert salt back to Uint8Array
+    const salt = new Uint8Array(saltHex.match(/.{2}/g)!.map(byte => parseInt(byte, 16)));
+    
+    // Combine password and salt
+    const encoder = new TextEncoder();
+    const passwordData = encoder.encode(password);
+    const saltedData = new Uint8Array(passwordData.length + salt.length);
+    saltedData.set(passwordData);
+    saltedData.set(salt, passwordData.length);
+    
+    // Hash the salted password
+    const hashBuffer = await crypto.subtle.digest('SHA-256', saltedData);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    const computedHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    
+    return computedHash === hashHex;
+  } catch (error) {
+    console.error('Password verification error:', error);
+    return false;
+  }
 };
 
 // JWT utilities

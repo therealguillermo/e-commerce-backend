@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { createDb } from '../lib/db';
-import { products } from '../db/schema';
+import { createDb } from '../../lib/database/db';
+import { products } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 import { 
   CreateProductSchema, 
@@ -10,7 +10,7 @@ import {
   ProductResponseSchema,
   ProductsResponseSchema,
   ErrorResponseSchema 
-} from '../lib/schemas';
+} from '../../lib/validation/schemas';
 
 const app = new Hono();
 
