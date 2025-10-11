@@ -55,9 +55,12 @@ app.post('/register',
       
       // Create tenant
       const tenantId = crypto.randomUUID();
+      const subdomain = tenantName.toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + tenantId.substring(0, 8);
       const newTenant = {
         id: tenantId,
+        subdomain: subdomain,
         name: tenantName,
+        plan: 'free',
         createdAt: Math.floor(Date.now() / 1000)
       };
       

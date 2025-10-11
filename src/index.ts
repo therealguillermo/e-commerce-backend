@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
+import { createDb } from './lib/database/db';
+import { sql } from 'drizzle-orm';
 
 // Import your routes here
 import { products } from './products';
@@ -21,6 +23,7 @@ app.get('/', (c) => {
     timestamp: new Date().toISOString()
   });
 });
+
 
 // API routes
 app.get('/api/health', (c) => {
