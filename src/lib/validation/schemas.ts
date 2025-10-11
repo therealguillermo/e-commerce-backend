@@ -93,9 +93,40 @@ export const JWTPayloadSchema = z.object({
   exp: z.number(),
 });
 
+// Category schemas
+export const CategorySchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  siteId: z.string().uuid(),
+  slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
+  name: z.string().min(1, 'Name is required').max(255, 'Name too long'),
+  parentId: z.string().uuid().optional(),
+});
+
+export const CreateCategorySchema = z.object({
+  tenantId: z.string().uuid('Invalid tenant ID format'),
+  siteId: z.string().uuid('Invalid site ID format'),
+  slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
+  name: z.string().min(1, 'Name is required').max(255, 'Name too long'),
+  parentId: z.string().uuid('Invalid parent ID format').optional(),
+});
+
+export const UpdateCategorySchema = z.object({
+  slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long').optional(),
+  name: z.string().min(1, 'Name is required').max(255, 'Name too long').optional(),
+  parentId: z.string().uuid('Invalid parent ID format').optional(),
+});
+
 // Query parameter schemas
 export const GetProductsQuerySchema = z.object({
   tenantId: z.string().uuid('Invalid tenant ID format'),
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+  offset: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+export const GetCategoriesQuerySchema = z.object({
+  tenantId: z.string().uuid('Invalid tenant ID format'),
+  siteId: z.string().uuid('Invalid site ID format'),
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
   offset: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
@@ -107,6 +138,15 @@ export const ProductResponseSchema = z.object({
 
 export const ProductsResponseSchema = z.object({
   products: z.array(ProductSchema),
+  total: z.number().int().min(0).optional(),
+});
+
+export const CategoryResponseSchema = z.object({
+  category: CategorySchema,
+});
+
+export const CategoriesResponseSchema = z.object({
+  categories: z.array(CategorySchema),
   total: z.number().int().min(0).optional(),
 });
 
@@ -124,6 +164,9 @@ export const HealthResponseSchema = z.object({
 export type Product = z.infer<typeof ProductSchema>;
 export type CreateProduct = z.infer<typeof CreateProductSchema>;
 export type UpdateProduct = z.infer<typeof UpdateProductSchema>;
+export type Category = z.infer<typeof CategorySchema>;
+export type CreateCategory = z.infer<typeof CreateCategorySchema>;
+export type UpdateCategory = z.infer<typeof UpdateCategorySchema>;
 export type Tenant = z.infer<typeof TenantSchema>;
 export type CreateTenant = z.infer<typeof CreateTenantSchema>;
 export type User = z.infer<typeof UserSchema>;
@@ -134,7 +177,10 @@ export type RefreshToken = z.infer<typeof RefreshTokenSchema>;
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;
 export type JWTPayload = z.infer<typeof JWTPayloadSchema>;
 export type GetProductsQuery = z.infer<typeof GetProductsQuerySchema>;
+export type GetCategoriesQuery = z.infer<typeof GetCategoriesQuerySchema>;
 export type ProductResponse = z.infer<typeof ProductResponseSchema>;
 export type ProductsResponse = z.infer<typeof ProductsResponseSchema>;
+export type CategoryResponse = z.infer<typeof CategoryResponseSchema>;
+export type CategoriesResponse = z.infer<typeof CategoriesResponseSchema>;
 export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;

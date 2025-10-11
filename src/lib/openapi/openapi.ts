@@ -639,6 +639,310 @@ const createTenantUserRoute = createRoute({
   },
 });
 
+// Categories routes
+const getCategoriesRoute = createRoute({
+  method: 'get',
+  path: '/api/categories',
+  tags: ['Categories'],
+  summary: 'Get all categories',
+  description: 'Retrieve all categories for a tenant and site',
+  request: {
+    query: z.object({
+      tenantId: z.string().uuid('Invalid tenant ID format'),
+      siteId: z.string().uuid('Invalid site ID format'),
+      limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+      offset: z.string().regex(/^\d+$/).transform(Number).optional(),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            categories: z.array(z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              siteId: z.string().uuid(),
+              slug: z.string(),
+              name: z.string(),
+              parentId: z.string().uuid().optional(),
+            })),
+          }),
+        },
+      },
+      description: 'List of categories',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Bad request',
+    },
+  },
+});
+
+const getCategoryRoute = createRoute({
+  method: 'get',
+  path: '/api/categories/{id}',
+  tags: ['Categories'],
+  summary: 'Get single category',
+  description: 'Retrieve a single category by ID',
+  request: {
+    params: z.object({
+      id: z.string().uuid('Invalid category ID format'),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            category: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              siteId: z.string().uuid(),
+              slug: z.string(),
+              name: z.string(),
+              parentId: z.string().uuid().optional(),
+            }),
+          }),
+        },
+      },
+      description: 'Category details',
+    },
+    404: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Category not found',
+    },
+  },
+});
+
+const createCategoryRoute = createRoute({
+  method: 'post',
+  path: '/api/categories',
+  tags: ['Categories'],
+  summary: 'Create category',
+  description: 'Create a new category',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            tenantId: z.string().uuid('Invalid tenant ID format'),
+            siteId: z.string().uuid('Invalid site ID format'),
+            slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
+            name: z.string().min(1, 'Name is required').max(255, 'Name too long'),
+            parentId: z.string().uuid('Invalid parent ID format').optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            category: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              siteId: z.string().uuid(),
+              slug: z.string(),
+              name: z.string(),
+              parentId: z.string().uuid().optional(),
+            }),
+          }),
+        },
+      },
+      description: 'Category created successfully',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Bad request',
+    },
+    409: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Category slug already exists',
+    },
+  },
+});
+
+const updateCategoryRoute = createRoute({
+  method: 'put',
+  path: '/api/categories/{id}',
+  tags: ['Categories'],
+  summary: 'Update category',
+  description: 'Update an existing category',
+  request: {
+    params: z.object({
+      id: z.string().uuid('Invalid category ID format'),
+    }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long').optional(),
+            name: z.string().min(1, 'Name is required').max(255, 'Name too long').optional(),
+            parentId: z.string().uuid('Invalid parent ID format').optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            category: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              siteId: z.string().uuid(),
+              slug: z.string(),
+              name: z.string(),
+              parentId: z.string().uuid().optional(),
+            }),
+          }),
+        },
+      },
+      description: 'Category updated successfully',
+    },
+    404: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Category not found',
+    },
+    409: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Category slug already exists',
+    },
+  },
+});
+
+const deleteCategoryRoute = createRoute({
+  method: 'delete',
+  path: '/api/categories/{id}',
+  tags: ['Categories'],
+  summary: 'Delete category',
+  description: 'Delete a category (cannot delete if it has subcategories)',
+  request: {
+    params: z.object({
+      id: z.string().uuid('Invalid category ID format'),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            message: z.string(),
+          }),
+        },
+      },
+      description: 'Category deleted successfully',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Cannot delete category with subcategories',
+    },
+    404: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Category not found',
+    },
+  },
+});
+
+const getCategoryHierarchyRoute = createRoute({
+  method: 'get',
+  path: '/api/categories/hierarchy/{siteId}',
+  tags: ['Categories'],
+  summary: 'Get category hierarchy',
+  description: 'Get hierarchical structure of categories with parent-child relationships',
+  request: {
+    params: z.object({
+      siteId: z.string().uuid('Invalid site ID format'),
+    }),
+    query: z.object({
+      tenantId: z.string().uuid('Invalid tenant ID format'),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            categories: z.array(z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              siteId: z.string().uuid(),
+              slug: z.string(),
+              name: z.string(),
+              parentId: z.string().uuid().optional(),
+              children: z.array(z.any()).optional(),
+            })),
+          }),
+        },
+      },
+      description: 'Category hierarchy retrieved successfully',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Bad request',
+    },
+  },
+});
+
 // Register routes
 openApiApp.openapi(healthRoute, (c) => {
   return c.json({
@@ -750,6 +1054,62 @@ openApiApp.openapi(createTenantUserRoute, (c) => {
   // This would be implemented with actual route logic
   return c.json({ 
     user: { id: 'dummy-id', tenantId: 'dummy-tenant', email: 'dummy@example.com', role: 'user', createdAt: Date.now() }
+  }) as any;
+});
+
+// Register category routes
+openApiApp.openapi(getCategoriesRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    categories: [
+      { id: 'dummy-id', tenantId: 'dummy-tenant', siteId: 'dummy-site', slug: 'electronics', name: 'Electronics', parentId: null },
+      { id: 'dummy-id-2', tenantId: 'dummy-tenant', siteId: 'dummy-site', slug: 'phones', name: 'Phones', parentId: 'dummy-id' }
+    ]
+  }) as any;
+});
+
+openApiApp.openapi(getCategoryRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    category: { id: 'dummy-id', tenantId: 'dummy-tenant', siteId: 'dummy-site', slug: 'electronics', name: 'Electronics', parentId: null }
+  }) as any;
+});
+
+openApiApp.openapi(createCategoryRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    category: { id: 'dummy-id', tenantId: 'dummy-tenant', siteId: 'dummy-site', slug: 'electronics', name: 'Electronics', parentId: null }
+  }) as any;
+});
+
+openApiApp.openapi(updateCategoryRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    category: { id: 'dummy-id', tenantId: 'dummy-tenant', siteId: 'dummy-site', slug: 'electronics', name: 'Electronics', parentId: null }
+  }) as any;
+});
+
+openApiApp.openapi(deleteCategoryRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ message: 'Category deleted successfully' }) as any;
+});
+
+openApiApp.openapi(getCategoryHierarchyRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    categories: [
+      { 
+        id: 'dummy-id', 
+        tenantId: 'dummy-tenant', 
+        siteId: 'dummy-site', 
+        slug: 'electronics', 
+        name: 'Electronics', 
+        parentId: null,
+        children: [
+          { id: 'dummy-id-2', tenantId: 'dummy-tenant', siteId: 'dummy-site', slug: 'phones', name: 'Phones', parentId: 'dummy-id', children: [] }
+        ]
+      }
+    ]
   }) as any;
 });
 

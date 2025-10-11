@@ -8,6 +8,7 @@ import { sql } from 'drizzle-orm';
 import { products } from './products';
 import { tenants } from './tenants';
 import { auth } from './auth';
+import { categories } from './catagories';
 import { openApiApp } from './lib/openapi';
 
 const app = new Hono();
@@ -34,6 +35,7 @@ app.get('/api/health', (c) => {
 app.route('/api/products', products);
 app.route('/api/tenants', tenants);
 app.route('/api/auth', auth);
+app.route('/api/categories', categories);
 
 // Mount OpenAPI documentation
 app.route('/', openApiApp);
