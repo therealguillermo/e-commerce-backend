@@ -1,5 +1,5 @@
-import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
+import { z } from 'zod';
 import { createDb } from '../../lib/database/db';
 import { products } from '../../db/schema';
 import { eq } from 'drizzle-orm';
@@ -12,40 +12,262 @@ import {
   ErrorResponseSchema 
 } from '../../lib/validation/schemas';
 
-const app = new Hono();
+const app = new OpenAPIHono();
 
-// Get all products for a tenant
-app.get('/', 
-  zValidator('query', GetProductsQuerySchema),
-  async (c) => {
-    try {
-      const db = createDb(c.env);
-      const { tenantId, limit = 50, offset = 0 } = c.req.valid('query');
+// Route definitions
+const getProductsRoute = createRoute({
+  method: 'get',
+  path: '/',
+  tags: ['Products'],
+  summary: 'Get all products',
+  description: 'Retrieve all products for a tenant',
+  request: {
+    query: GetProductsQuerySchema,
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: ProductsResponseSchema,
+        },
+      },
+      description: 'List of products',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Bad request',
+    },
+    500: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Internal server error',
+    },
+  },
+});
 
-      const allProducts = await db.select()
-        .from(products)
-        .where(eq(products.tenantId, tenantId))
-        .limit(limit)
-        .offset(offset);
-      
-      return c.json({ products: allProducts });
-    } catch (error) {
-      console.error('Error fetching products:', error);
-      return c.json({ error: 'Internal server error' }, 500);
-    }
-  }
-);
+const getProductRoute = createRoute({
+  method: 'get',
+  path: '/{id}',
+  tags: ['Products'],
+  summary: 'Get single product',
+  description: 'Retrieve a single product by ID',
+  request: {
+    params: z.object({
+      id: z.string().uuid('Invalid product ID format'),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: ProductResponseSchema,
+        },
+      },
+      description: 'Product details',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Invalid product ID format',
+    },
+    404: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Product not found',
+    },
+    500: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Internal server error',
+    },
+  },
+});
 
-// Get a single product
-app.get('/:id', async (c) => {
+const createProductRoute = createRoute({
+  method: 'post',
+  path: '/',
+  tags: ['Products'],
+  summary: 'Create product',
+  description: 'Create a new product',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: CreateProductSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      content: {
+        'application/json': {
+          schema: ProductResponseSchema,
+        },
+      },
+      description: 'Product created successfully',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Bad request',
+    },
+    500: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Internal server error',
+    },
+  },
+});
+
+const updateProductRoute = createRoute({
+  method: 'put',
+  path: '/{id}',
+  tags: ['Products'],
+  summary: 'Update product',
+  description: 'Update an existing product',
+  request: {
+    params: z.object({
+      id: z.string().uuid('Invalid product ID format'),
+    }),
+    body: {
+      content: {
+        'application/json': {
+          schema: UpdateProductSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: ProductResponseSchema,
+        },
+      },
+      description: 'Product updated successfully',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Bad request',
+    },
+    404: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Product not found',
+    },
+    500: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Internal server error',
+    },
+  },
+});
+
+const deleteProductRoute = createRoute({
+  method: 'delete',
+  path: '/{id}',
+  tags: ['Products'],
+  summary: 'Delete product',
+  description: 'Delete a product',
+  request: {
+    params: z.object({
+      id: z.string().uuid('Invalid product ID format'),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            message: z.string(),
+          }),
+        },
+      },
+      description: 'Product deleted successfully',
+    },
+    400: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Invalid product ID format',
+    },
+    404: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Product not found',
+    },
+    500: {
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+      description: 'Internal server error',
+    },
+  },
+});
+
+// Route implementations
+app.openapi(getProductsRoute, async (c) => {
   try {
     const db = createDb(c.env);
-    const id = c.req.param('id');
+    const { tenantId, limit = 50, offset = 0 } = c.req.valid('query');
+
+    const allProducts = await db.select()
+      .from(products)
+      .where(eq(products.tenantId, tenantId))
+      .limit(limit)
+      .offset(offset);
     
-    // Validate UUID format
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      return c.json({ error: 'Invalid product ID format' }, 400);
-    }
+    return c.json({ products: allProducts });
+  } catch (error) {
+    console.error('Error fetching products:', error);
+    return c.json({ error: 'Internal server error' }, 500);
+  }
+});
+
+app.openapi(getProductRoute, async (c) => {
+  try {
+    const db = createDb(c.env);
+    const { id } = c.req.valid('param');
     
     const product = await db.select().from(products).where(eq(products.id, id)).limit(1);
     
@@ -60,57 +282,69 @@ app.get('/:id', async (c) => {
   }
 });
 
-// Update a product
-app.put('/:id', 
-  zValidator('json', UpdateProductSchema),
-  async (c) => {
-    try {
-      const db = createDb(c.env);
-      const id = c.req.param('id');
-      const body = c.req.valid('json');
-      
-      // Validate UUID format
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-        return c.json({ error: 'Invalid product ID format' }, 400);
-      }
-      
-      // Check if product exists
-      const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
-      if (existingProduct.length === 0) {
-        return c.json({ error: 'Product not found' }, 404);
-      }
-      
-      // Update product with timestamp
-      const updateData = {
-        ...body,
-        updatedAt: Math.floor(Date.now() / 1000)
-      };
-      
-      await db.update(products)
-        .set(updateData)
-        .where(eq(products.id, id));
-      
-      // Return updated product
-      const updatedProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
-      
-      return c.json({ product: updatedProduct[0] });
-    } catch (error) {
-      console.error('Error updating product:', error);
-      return c.json({ error: 'Internal server error' }, 500);
-    }
-  }
-);
-
-// Delete a product
-app.delete('/:id', async (c) => {
+app.openapi(createProductRoute, async (c) => {
   try {
     const db = createDb(c.env);
-    const id = c.req.param('id');
+    const body = c.req.valid('json');
     
-    // Validate UUID format
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      return c.json({ error: 'Invalid product ID format' }, 400);
+    const now = Math.floor(Date.now() / 1000);
+    const newProduct = {
+      id: crypto.randomUUID(),
+      tenantId: body.tenantId,
+      siteId: body.siteId,
+      slug: body.slug,
+      title: body.title,
+      description: body.description,
+      status: body.status ?? 'draft',
+      createdAt: now,
+      updatedAt: now,
+    };
+    
+    await db.insert(products).values(newProduct);
+    
+    return c.json({ product: newProduct }, 201);
+  } catch (error) {
+    console.error('Error creating product:', error);
+    return c.json({ error: 'Internal server error' }, 500);
+  }
+});
+
+app.openapi(updateProductRoute, async (c) => {
+  try {
+    const db = createDb(c.env);
+    const { id } = c.req.valid('param');
+    const body = c.req.valid('json');
+    
+    // Check if product exists
+    const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    if (existingProduct.length === 0) {
+      return c.json({ error: 'Product not found' }, 404);
     }
+    
+    // Update product with timestamp
+    const updateData = {
+      ...body,
+      updatedAt: Math.floor(Date.now() / 1000)
+    };
+    
+    await db.update(products)
+      .set(updateData)
+      .where(eq(products.id, id));
+    
+    // Return updated product
+    const updatedProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    
+    return c.json({ product: updatedProduct[0] });
+  } catch (error) {
+    console.error('Error updating product:', error);
+    return c.json({ error: 'Internal server error' }, 500);
+  }
+});
+
+app.openapi(deleteProductRoute, async (c) => {
+  try {
+    const db = createDb(c.env);
+    const { id } = c.req.valid('param');
     
     // Check if product exists
     const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
@@ -127,36 +361,5 @@ app.delete('/:id', async (c) => {
     return c.json({ error: 'Internal server error' }, 500);
   }
 });
-
-// Create a new product
-app.post('/', 
-  zValidator('json', CreateProductSchema),
-  async (c) => {
-    try {
-      const db = createDb(c.env);
-      const body = c.req.valid('json');
-      
-      const now = Math.floor(Date.now() / 1000);
-      const newProduct = {
-        id: crypto.randomUUID(),
-        tenantId: body.tenantId,
-        siteId: body.siteId,
-        slug: body.slug,
-        title: body.title,
-        description: body.description,
-        status: body.status ?? 'draft',
-        createdAt: now,
-        updatedAt: now,
-      };
-      
-      await db.insert(products).values(newProduct);
-      
-      return c.json({ product: newProduct }, 201);
-    } catch (error) {
-      console.error('Error creating product:', error);
-      return c.json({ error: 'Internal server error' }, 500);
-    }
-  }
-);
 
 export { app as products };
