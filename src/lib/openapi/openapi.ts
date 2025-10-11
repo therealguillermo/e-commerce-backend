@@ -165,6 +165,480 @@ const createProductRoute = createRoute({
   },
 });
 
+// Auth routes
+const loginRoute = createRoute({
+  method: 'post',
+  path: '/api/auth/login',
+  tags: ['Authentication'],
+  summary: 'User login',
+  description: 'Authenticate user and get access tokens',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            email: z.string().email('Invalid email format'),
+            password: z.string().min(1, 'Password is required'),
+            tenantId: z.string().uuid('Invalid tenant ID format'),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            accessToken: z.string(),
+            refreshToken: z.string(),
+            user: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              email: z.string().email(),
+              role: z.string(),
+              createdAt: z.number(),
+            }),
+            tenant: z.object({
+              id: z.string().uuid(),
+              name: z.string(),
+              createdAt: z.number(),
+            }),
+          }),
+        },
+      },
+      description: 'Login successful',
+    },
+    401: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Invalid credentials',
+    },
+    429: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+            retryAfter: z.number(),
+          }),
+        },
+      },
+      description: 'Too many login attempts',
+    },
+  },
+});
+
+const refreshTokenRoute = createRoute({
+  method: 'post',
+  path: '/api/auth/refresh',
+  tags: ['Authentication'],
+  summary: 'Refresh access token',
+  description: 'Get new access token using refresh token',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            refreshToken: z.string().min(1, 'Refresh token is required'),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            accessToken: z.string(),
+            refreshToken: z.string(),
+            user: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              email: z.string().email(),
+              role: z.string(),
+              createdAt: z.number(),
+            }),
+            tenant: z.object({
+              id: z.string().uuid(),
+              name: z.string(),
+              createdAt: z.number(),
+            }),
+          }),
+        },
+      },
+      description: 'Token refreshed successfully',
+    },
+    401: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Invalid or expired refresh token',
+    },
+  },
+});
+
+const logoutRoute = createRoute({
+  method: 'post',
+  path: '/api/auth/logout',
+  tags: ['Authentication'],
+  summary: 'User logout',
+  description: 'Logout user (client-side token invalidation)',
+  security: [{ Bearer: [] }],
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            message: z.string(),
+          }),
+        },
+      },
+      description: 'Logout successful',
+    },
+    401: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Unauthorized',
+    },
+  },
+});
+
+const getMeRoute = createRoute({
+  method: 'get',
+  path: '/api/auth/me',
+  tags: ['Authentication'],
+  summary: 'Get current user profile',
+  description: 'Get current authenticated user information',
+  security: [{ Bearer: [] }],
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            user: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              email: z.string().email(),
+              role: z.string(),
+              createdAt: z.number(),
+            }),
+            tenant: z.object({
+              id: z.string().uuid(),
+              name: z.string(),
+              createdAt: z.number(),
+            }),
+          }),
+        },
+      },
+      description: 'User profile retrieved successfully',
+    },
+    401: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Unauthorized',
+    },
+  },
+});
+
+// Tenant routes
+const registerTenantRoute = createRoute({
+  method: 'post',
+  path: '/api/tenants/register',
+  tags: ['Tenants'],
+  summary: 'Register new tenant',
+  description: 'Register a new tenant with owner user',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            tenantName: z.string().min(1, 'Tenant name is required').max(100, 'Tenant name too long'),
+            email: z.string().email('Invalid email format'),
+            password: z.string().min(8, 'Password must be at least 8 characters')
+              .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, 
+                     'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            accessToken: z.string(),
+            refreshToken: z.string(),
+            user: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              email: z.string().email(),
+              role: z.string(),
+              createdAt: z.number(),
+            }),
+            tenant: z.object({
+              id: z.string().uuid(),
+              name: z.string(),
+              createdAt: z.number(),
+            }),
+          }),
+        },
+      },
+      description: 'Tenant registered successfully',
+    },
+    409: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Email already registered',
+    },
+    429: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+            retryAfter: z.number(),
+          }),
+        },
+      },
+      description: 'Too many registration attempts',
+    },
+  },
+});
+
+const getTenantRoute = createRoute({
+  method: 'get',
+  path: '/api/tenants/{tenantId}',
+  tags: ['Tenants'],
+  summary: 'Get tenant information',
+  description: 'Get tenant information by ID',
+  security: [{ Bearer: [] }],
+  request: {
+    params: z.object({
+      tenantId: z.string().uuid('Invalid tenant ID format'),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            tenant: z.object({
+              id: z.string().uuid(),
+              subdomain: z.string(),
+              name: z.string(),
+              plan: z.string(),
+              createdAt: z.number(),
+            }),
+          }),
+        },
+      },
+      description: 'Tenant information retrieved successfully',
+    },
+    403: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Access denied',
+    },
+    404: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Tenant not found',
+    },
+  },
+});
+
+const updateTenantRoute = createRoute({
+  method: 'put',
+  path: '/api/tenants/{tenantId}',
+  tags: ['Tenants'],
+  summary: 'Update tenant information',
+  description: 'Update tenant information (requires owner role)',
+  security: [{ Bearer: [] }],
+  request: {
+    params: z.object({
+      tenantId: z.string().uuid('Invalid tenant ID format'),
+    }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            name: z.string().min(1, 'Tenant name is required').max(100, 'Tenant name too long'),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            tenant: z.object({
+              id: z.string().uuid(),
+              subdomain: z.string(),
+              name: z.string(),
+              plan: z.string(),
+              createdAt: z.number(),
+            }),
+          }),
+        },
+      },
+      description: 'Tenant updated successfully',
+    },
+    403: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Access denied',
+    },
+  },
+});
+
+const getTenantUsersRoute = createRoute({
+  method: 'get',
+  path: '/api/tenants/{tenantId}/users',
+  tags: ['Tenants'],
+  summary: 'Get tenant users',
+  description: 'Get all users for a tenant (requires admin or owner role)',
+  security: [{ Bearer: [] }],
+  request: {
+    params: z.object({
+      tenantId: z.string().uuid('Invalid tenant ID format'),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            users: z.array(z.object({
+              id: z.string().uuid(),
+              email: z.string().email(),
+              role: z.string(),
+              createdAt: z.number(),
+            })),
+          }),
+        },
+      },
+      description: 'Tenant users retrieved successfully',
+    },
+    403: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Access denied',
+    },
+  },
+});
+
+const createTenantUserRoute = createRoute({
+  method: 'post',
+  path: '/api/tenants/{tenantId}/users',
+  tags: ['Tenants'],
+  summary: 'Create tenant user',
+  description: 'Create a new user in a tenant (requires admin or owner role)',
+  security: [{ Bearer: [] }],
+  request: {
+    params: z.object({
+      tenantId: z.string().uuid('Invalid tenant ID format'),
+    }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            email: z.string().email('Invalid email format'),
+            password: z.string().min(8, 'Password must be at least 8 characters')
+              .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, 
+                     'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'),
+            role: z.enum(['admin', 'user']),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            user: z.object({
+              id: z.string().uuid(),
+              tenantId: z.string().uuid(),
+              email: z.string().email(),
+              role: z.string(),
+              createdAt: z.number(),
+            }),
+          }),
+        },
+      },
+      description: 'User created successfully',
+    },
+    409: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Email already exists in this tenant',
+    },
+    403: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+          }),
+        },
+      },
+      description: 'Access denied',
+    },
+  },
+});
+
 // Register routes
 openApiApp.openapi(healthRoute, (c) => {
   return c.json({
@@ -180,12 +654,103 @@ openApiApp.openapi(getProductsRoute, (c) => {
 
 openApiApp.openapi(getProductRoute, (c) => {
   // This would be implemented with actual route logic
-  return c.json({ product: {} });
+  return c.json({ 
+    product: { 
+      id: 'dummy-id', 
+      tenantId: 'dummy-tenant', 
+      title: 'Dummy Product', 
+      priceCents: 1000, 
+      imageKey: 'dummy-image.jpg', 
+      published: true 
+    } 
+  }) as any;
 });
 
 openApiApp.openapi(createProductRoute, (c) => {
   // This would be implemented with actual route logic
-  return c.json({ product: {} });
+  return c.json({ 
+    product: { 
+      id: 'dummy-id', 
+      tenantId: 'dummy-tenant', 
+      title: 'Dummy Product', 
+      priceCents: 1000, 
+      imageKey: 'dummy-image.jpg', 
+      published: true 
+    } 
+  }) as any;
+});
+
+// Register auth routes
+openApiApp.openapi(loginRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    accessToken: 'dummy-token',
+    refreshToken: 'dummy-refresh-token',
+    user: { id: 'dummy-id', tenantId: 'dummy-tenant', email: 'dummy@example.com', role: 'user', createdAt: Date.now() },
+    tenant: { id: 'dummy-tenant', name: 'Dummy Tenant', createdAt: Date.now() }
+  }) as any;
+});
+
+openApiApp.openapi(refreshTokenRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    accessToken: 'dummy-token',
+    refreshToken: 'dummy-refresh-token',
+    user: { id: 'dummy-id', tenantId: 'dummy-tenant', email: 'dummy@example.com', role: 'user', createdAt: Date.now() },
+    tenant: { id: 'dummy-tenant', name: 'Dummy Tenant', createdAt: Date.now() }
+  }) as any;
+});
+
+openApiApp.openapi(logoutRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ message: 'Logged out successfully' }) as any;
+});
+
+openApiApp.openapi(getMeRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    user: { id: 'dummy-id', tenantId: 'dummy-tenant', email: 'dummy@example.com', role: 'user', createdAt: Date.now() },
+    tenant: { id: 'dummy-tenant', name: 'Dummy Tenant', createdAt: Date.now() }
+  }) as any;
+});
+
+// Register tenant routes
+openApiApp.openapi(registerTenantRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    accessToken: 'dummy-token',
+    refreshToken: 'dummy-refresh-token',
+    user: { id: 'dummy-id', tenantId: 'dummy-tenant', email: 'dummy@example.com', role: 'owner', createdAt: Date.now() },
+    tenant: { id: 'dummy-tenant', name: 'Dummy Tenant', createdAt: Date.now() }
+  }) as any;
+});
+
+openApiApp.openapi(getTenantRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    tenant: { id: 'dummy-tenant', subdomain: 'dummy-subdomain', name: 'Dummy Tenant', plan: 'free', createdAt: Date.now() }
+  }) as any;
+});
+
+openApiApp.openapi(updateTenantRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    tenant: { id: 'dummy-tenant', subdomain: 'dummy-subdomain', name: 'Updated Tenant', plan: 'free', createdAt: Date.now() }
+  }) as any;
+});
+
+openApiApp.openapi(getTenantUsersRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    users: [{ id: 'dummy-id', email: 'dummy@example.com', role: 'user', createdAt: Date.now() }]
+  }) as any;
+});
+
+openApiApp.openapi(createTenantUserRoute, (c) => {
+  // This would be implemented with actual route logic
+  return c.json({ 
+    user: { id: 'dummy-id', tenantId: 'dummy-tenant', email: 'dummy@example.com', role: 'user', createdAt: Date.now() }
+  }) as any;
 });
 
 // OpenAPI JSON endpoint
@@ -202,7 +767,7 @@ openApiApp.doc('/api/doc', {
       description: 'Development server',
     },
   ],
-});
+} as any);
 
 // Swagger UI endpoint
 openApiApp.get('/api/docs', (c) => {

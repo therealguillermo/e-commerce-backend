@@ -35,6 +35,13 @@
 #   db:seed     - Add sample data to database for testing
 #   db:status   - Show database status and pending migrations
 #
+# Easy Database Commands:
+#   db:easy:reset  - Completely wipe and recreate database (EASY)
+#   db:easy:update - Update database with latest schema changes
+#   db:easy:fresh  - Reset database and add sample data
+#   db:easy:status - Show current database status
+#   db:easy:wipe   - Just delete everything (nuclear option)
+#
 # DEPLOYMENT COMMANDS:
 #   deploy      - Deploy to production Cloudflare Workers
 #   preview     - Create preview deployment for testing
@@ -125,6 +132,13 @@ show_usage() {
     echo "  db:reset    Reset database (WARNING: deletes all data)"
     echo "  db:seed     Add sample data to database"
     echo "  db:status   Show database status"
+    echo ""
+    echo "Easy Database Commands (for beginners):"
+    echo "  db:easy:reset  Completely wipe and recreate database (EASY)"
+    echo "  db:easy:update Update database with latest schema changes"
+    echo "  db:easy:fresh  Reset database and add sample data"
+    echo "  db:easy:status Show current database status"
+    echo "  db:easy:wipe   Just delete everything (nuclear option)"
     echo ""
     echo "Deployment Commands:"
     echo "  deploy      Deploy to Cloudflare Workers"
@@ -287,6 +301,21 @@ case "${1:-}" in
         ;;
     "db:status")
         run_db_command "status"
+        ;;
+    "db:easy:reset")
+        ./scripts/db-easy.sh reset
+        ;;
+    "db:easy:update")
+        ./scripts/db-easy.sh update
+        ;;
+    "db:easy:fresh")
+        ./scripts/db-easy.sh fresh
+        ;;
+    "db:easy:status")
+        ./scripts/db-easy.sh status
+        ;;
+    "db:easy:wipe")
+        ./scripts/db-easy.sh wipe
         ;;
     "deploy")
         run_deploy_command "deploy"
