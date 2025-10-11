@@ -44,8 +44,7 @@ if [ -n "$ACCESS_TOKEN" ]; then
     -H "Content-Type: application/json" \
     -d "{
       \"email\": \"test@example.com\",
-      \"password\": \"TestPass123!\",
-      \"tenantId\": \"$TENANT_ID\"
+      \"password\": \"TestPass123!\"
     }")
   
   echo "Login response: $LOGIN_RESPONSE"

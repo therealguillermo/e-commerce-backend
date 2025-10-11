@@ -78,8 +78,7 @@ Content-Type: application/json
 
 {
   "email": "owner@mycompany.com",
-  "password": "SecurePass123!",
-  "tenantId": "tenant-uuid"
+  "password": "SecurePass123!"
 }
 ```
 

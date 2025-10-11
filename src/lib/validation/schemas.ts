@@ -63,7 +63,6 @@ export const CreateUserSchema = z.object({
 export const LoginSchema = z.object({
   email: z.string().email('Invalid email format'),
   password: z.string().min(1, 'Password is required'),
-  tenantId: z.string().uuid('Invalid tenant ID format'),
 });
 
 export const RegisterSchema = z.object({

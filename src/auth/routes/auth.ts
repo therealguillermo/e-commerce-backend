@@ -3,7 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { createDb } from '../../lib/database/db';
 import { users, tenants } from '../../db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { 
   LoginSchema,
   RefreshTokenSchema,
@@ -29,7 +29,7 @@ app.post('/login',
   async (c) => {
     try {
       const db = createDb(c.env);
-      const { email, password, tenantId } = c.req.valid('json');
+      const { email, password } = c.req.valid('json');
       
       const normalizedEmail = normalizeEmail(email);
       
@@ -43,13 +43,10 @@ app.post('/login',
         }, 429);
       }
       
-      // Find user by email and tenant
+      // Find user by email only (across all tenants)
       const user = await db.select()
         .from(users)
-        .where(and(
-          eq(users.email, normalizedEmail),
-          eq(users.tenantId, tenantId)
-        ))
+        .where(eq(users.email, normalizedEmail))
         .limit(1);
       
       if (user.length === 0) {
@@ -57,30 +54,34 @@ app.post('/login',
         return c.json({ error: 'Invalid credentials' }, 401);
       }
       
+      const foundUser = user[0]!;
+      
       // Verify password
-      const isValidPassword = await verifyPassword(password, user[0].passwordHash);
+      const isValidPassword = await verifyPassword(password, foundUser.passwordHash);
       
       if (!isValidPassword) {
         recordAuthAttempt(normalizedEmail, false);
         return c.json({ error: 'Invalid credentials' }, 401);
       }
       
-      // Get tenant information
+      // Get tenant information using the user's tenantId
       const tenant = await db.select()
         .from(tenants)
-        .where(eq(tenants.id, tenantId))
+        .where(eq(tenants.id, foundUser.tenantId))
         .limit(1);
       
       if (tenant.length === 0) {
         return c.json({ error: 'Tenant not found' }, 404);
       }
       
+      const foundTenant = tenant[0]!;
+      
       // Generate tokens
       const tokenPayload = {
-        userId: user[0].id,
-        tenantId: user[0].tenantId,
-        email: user[0].email,
-        role: user[0].role
+        userId: foundUser.id,
+        tenantId: foundUser.tenantId,
+        email: foundUser.email,
+        role: foundUser.role as 'owner' | 'admin' | 'staff'
       };
       
       const accessToken = await generateAccessToken(tokenPayload);
@@ -93,16 +94,16 @@ app.post('/login',
         accessToken,
         refreshToken,
         user: {
-          id: user[0].id,
-          tenantId: user[0].tenantId,
-          email: user[0].email,
-          role: user[0].role,
-          createdAt: user[0].createdAt
+          id: foundUser.id,
+          tenantId: foundUser.tenantId,
+          email: foundUser.email,
+          role: foundUser.role,
+          createdAt: foundUser.createdAt
         },
         tenant: {
-          id: tenant[0].id,
-          name: tenant[0].name,
-          createdAt: tenant[0].createdAt
+          id: foundTenant.id,
+          name: foundTenant.name,
+          createdAt: foundTenant.createdAt
         }
       });
       
@@ -138,6 +139,8 @@ app.post('/refresh',
         return c.json({ error: 'User not found' }, 404);
       }
       
+      const foundUser = user[0]!;
+      
       // Get tenant information
       const tenant = await db.select()
         .from(tenants)
@@ -148,12 +151,14 @@ app.post('/refresh',
         return c.json({ error: 'Tenant not found' }, 404);
       }
       
+      const foundTenant = tenant[0]!;
+      
       // Generate new tokens
       const tokenPayload = {
-        userId: user[0].id,
-        tenantId: user[0].tenantId,
-        email: user[0].email,
-        role: user[0].role
+        userId: foundUser.id,
+        tenantId: foundUser.tenantId,
+        email: foundUser.email,
+        role: foundUser.role as 'owner' | 'admin' | 'staff'
       };
       
       const newAccessToken = await generateAccessToken(tokenPayload);
@@ -163,16 +168,16 @@ app.post('/refresh',
         accessToken: newAccessToken,
         refreshToken: newRefreshToken,
         user: {
-          id: user[0].id,
-          tenantId: user[0].tenantId,
-          email: user[0].email,
-          role: user[0].role,
-          createdAt: user[0].createdAt
+          id: foundUser.id,
+          tenantId: foundUser.tenantId,
+          email: foundUser.email,
+          role: foundUser.role,
+          createdAt: foundUser.createdAt
         },
         tenant: {
-          id: tenant[0].id,
-          name: tenant[0].name,
-          createdAt: tenant[0].createdAt
+          id: foundTenant.id,
+          name: foundTenant.name,
+          createdAt: foundTenant.createdAt
         }
       });
       
@@ -217,6 +222,8 @@ app.get('/me',
         return c.json({ error: 'User not found' }, 404);
       }
       
+      const foundUser = userData[0]!;
+      
       // Get tenant information
       const tenant = await db.select()
         .from(tenants)
@@ -227,18 +234,20 @@ app.get('/me',
         return c.json({ error: 'Tenant not found' }, 404);
       }
       
+      const foundTenant = tenant[0]!;
+      
       return c.json({
         user: {
-          id: userData[0].id,
-          tenantId: userData[0].tenantId,
-          email: userData[0].email,
-          role: userData[0].role,
-          createdAt: userData[0].createdAt
+          id: foundUser.id,
+          tenantId: foundUser.tenantId,
+          email: foundUser.email,
+          role: foundUser.role,
+          createdAt: foundUser.createdAt
         },
         tenant: {
-          id: tenant[0].id,
-          name: tenant[0].name,
-          createdAt: tenant[0].createdAt
+          id: foundTenant.id,
+          name: foundTenant.name,
+          createdAt: foundTenant.createdAt
         }
       });
       
@@ -274,8 +283,10 @@ app.post('/change-password',
         return c.json({ error: 'User not found' }, 404);
       }
       
+      const foundUser = userData[0]!;
+      
       // Verify current password
-      const isCurrentPasswordValid = await verifyPassword(currentPassword, userData[0].passwordHash);
+      const isCurrentPasswordValid = await verifyPassword(currentPassword, foundUser.passwordHash);
       
       if (!isCurrentPasswordValid) {
         return c.json({ error: 'Current password is incorrect' }, 401);
