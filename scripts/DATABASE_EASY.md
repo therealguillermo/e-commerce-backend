@@ -1,6 +1,6 @@
 # 🗄️ Easy Database Management
 
-This guide shows you the **simple way** to manage your database without worrying about data preservation.
+This guide shows you the **simple way** to manage your multi-tenant e-commerce database without worrying about data preservation. Perfect for development and testing of your e-commerce platform.
 
 ## 🚀 Quick Start
 
@@ -57,11 +57,13 @@ This applies the latest schema changes to your existing database.
 
 ### `db:easy:fresh`
 - ✅ Does everything `reset` does
-- ✅ Adds sample data:
-  - Demo tenant: `demo-tenant-1`
-  - Demo site: `demo-site-1`
-  - Demo user: `admin@demo.com`
-  - Sample products and plans
+- ✅ Adds sample data for e-commerce testing:
+  - Demo tenant: `demo-tenant-1` (Demo Store)
+  - Demo site: `demo-site-1` (main site)
+  - Demo user: `admin@demo.com` (owner role)
+  - Sample products and categories
+  - Sample plans and subscriptions
+  - Multi-tenant test data
 
 ### `db:easy:update`
 - ✅ Generates new migrations from schema changes
@@ -80,13 +82,16 @@ This applies the latest schema changes to your existing database.
 
 ## 🎉 Sample Data
 
-When you use `db:easy:fresh`, you get:
+When you use `db:easy:fresh`, you get a complete e-commerce test environment:
 
-- **Plans**: Free, Pro, Business
+- **Plans**: Free, Pro, Business (subscription tiers)
 - **Tenant**: `demo-tenant-1` (Demo Store)
 - **User**: `admin@demo.com` (owner role)
 - **Site**: `demo-site-1` (main site)
-- **Products**: 2 sample products
+- **Products**: Sample products with variants and inventory
+- **Categories**: Product categories with hierarchy
+- **Multi-Tenant**: Complete tenant isolation testing
+- **Security**: Authentication and authorization test data
 
 ## 🚨 Important Notes
 
@@ -94,6 +99,8 @@ When you use `db:easy:fresh`, you get:
 - **Local Only**: Commands work on your local development database
 - **Safe**: Won't affect production data
 - **Easy**: No complex database knowledge required
+- **E-commerce Ready**: Perfect for testing multi-tenant e-commerce features
+- **Security Testing**: Includes tenant isolation and authentication testing
 
 ## 🆘 Troubleshooting
 
@@ -115,9 +122,12 @@ wrangler login
 ## 💡 Pro Tips
 
 1. **Use `reset` frequently** - It's the easiest way to stay up-to-date
-2. **Use `fresh` for testing** - Sample data helps you test your API
+2. **Use `fresh` for testing** - Sample data helps you test your e-commerce API
 3. **Use `status` to check** - See what's in your database anytime
 4. **Don't worry about data** - These are development commands only
+5. **Test multi-tenancy** - Use sample data to test tenant isolation
+6. **Test security** - Verify authentication and authorization work correctly
+7. **Frontend testing** - Use public endpoints for product browsing
 
 ---
 

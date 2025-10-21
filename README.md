@@ -1,18 +1,29 @@
-# Shop Edge - Complete Backend API Template
+# Shop Edge - Multi-Tenant E-commerce API
 
-A production-ready, comprehensive backend API template built with **Hono + Chanfana + D1 + Vitest**. Features complete validation, testing, documentation, and development tooling for building scalable e-commerce APIs.
+A production-ready, multi-tenant e-commerce API built with **Hono + D1 + Cloudflare Workers**. Features complete tenant isolation, public read access for products/categories, authenticated write operations, and comprehensive security for building scalable e-commerce platforms.
 
-## 🚀 Complete Template Features
+## 🚀 Key Features
 
-- **🏗️ Hono Framework**: Fast, lightweight web framework with middleware support
-- **📚 OpenAPI Documentation**: Auto-generated API docs with Swagger UI
-- **✅ Request/Response Validation**: Runtime type safety with Zod schemas
+### **Multi-Tenant Architecture**
+- **🏢 Tenant Isolation**: Complete data separation between tenants
+- **🔐 JWT Authentication**: Secure token-based authentication
+- **👥 Role-Based Access**: Owner, admin, and staff roles
+- **🛡️ Cross-Tenant Protection**: Users can only access their own data
+
+### **E-commerce Security Model**
+- **📖 Public Read Access**: Products and categories readable without authentication (for frontend display)
+- **✏️ Authenticated Write**: All create/update/delete operations require authentication
+- **🏪 Store Isolation**: Each tenant operates their own independent store
+- **🔒 Data Ownership**: Users can only modify data they own
+
+### **Technical Features**
+- **🏗️ Hono Framework**: Fast, lightweight web framework with OpenAPI
+- **📚 Auto-Generated Docs**: Swagger UI with interactive API exploration
+- **✅ Type Safety**: End-to-end TypeScript with Zod validation
+- **🗄️ Drizzle ORM**: Type-safe database operations with SQLite (D1)
+- **🌐 Edge Computing**: Global performance with Cloudflare Workers
 - **🧪 Comprehensive Testing**: Full test coverage with Vitest
-- **🗄️ Type-Safe Database**: Drizzle ORM with SQLite (D1) for reliable data management
-- **🌐 Global Performance**: Built on Cloudflare Workers for edge computing
-- **🛠️ Developer Experience**: Complete tooling with hot reload, testing UI, and database studio
-- **📖 Interactive Documentation**: Swagger UI for API exploration
-- **🔒 Production Ready**: Built-in error handling, validation, and monitoring
+- **🛠️ Developer Tools**: Hot reload, database studio, and testing UI
 
 ## 🛠 Complete Tech Stack
 
@@ -169,26 +180,64 @@ Once set up, your typical development workflow will be:
 
 ## 🔌 Complete API Endpoints
 
-### Health & Status
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/` | Basic health check with timestamp |
-| `GET` | `/api/health` | Detailed API health status |
+### **Health & Status**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/` | Basic health check with timestamp | ❌ No |
+| `GET` | `/api/health` | Detailed API health status | ❌ No |
 
-### Products API (Full CRUD)
-| Method | Endpoint | Description | Parameters |
-|--------|----------|-------------|------------|
-| `GET` | `/api/products` | Get all products for a tenant | `tenantId` (query), `limit`, `offset` |
-| `GET` | `/api/products/{id}` | Get a specific product | `id` (path) |
-| `POST` | `/api/products` | Create a new product | JSON body (validated) |
-| `PUT` | `/api/products/{id}` | Update a product | JSON body (validated) |
-| `DELETE` | `/api/products/{id}` | Delete a product | `id` (path) |
+### **Authentication**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `POST` | `/api/auth/register` | Register new tenant and user | ❌ No |
+| `POST` | `/api/auth/login` | Login with email/password | ❌ No |
+| `GET` | `/api/auth/me` | Get current user info | ✅ Yes |
 
-### Documentation & Testing
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/api/docs` | Interactive Swagger UI |
-| `GET` | `/api/doc` | OpenAPI JSON specification |
+### **Tenant Management**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/api/tenants/{id}` | Get tenant information | ✅ Yes |
+| `PUT` | `/api/tenants/{id}` | Update tenant settings | ✅ Yes |
+
+### **Site Management**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `POST` | `/api/sites` | Create new site | ✅ Yes |
+| `GET` | `/api/sites` | List all sites for tenant | ✅ Yes |
+| `GET` | `/api/sites/{id}` | Get specific site | ✅ Yes |
+| `PUT` | `/api/sites/{id}` | Update site | ✅ Yes |
+| `DELETE` | `/api/sites/{id}` | Delete site | ✅ Yes |
+
+### **Products API (Public Read, Authenticated Write)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/api/products` | Get all products for a tenant | ❌ **Public** |
+| `GET` | `/api/products/{id}` | Get specific product | ❌ **Public** |
+| `POST` | `/api/products` | Create new product | ✅ **Owner Only** |
+| `PUT` | `/api/products/{id}` | Update product | ✅ **Owner Only** |
+| `DELETE` | `/api/products/{id}` | Delete product | ✅ **Owner Only** |
+
+### **Categories API (Public Read, Authenticated Write)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/api/categories` | Get all categories for a site | ❌ **Public** |
+| `GET` | `/api/categories/{id}` | Get specific category | ❌ **Public** |
+| `POST` | `/api/categories` | Create new category | ✅ **Owner Only** |
+| `PUT` | `/api/categories/{id}` | Update category | ✅ **Owner Only** |
+| `DELETE` | `/api/categories/{id}` | Delete category | ✅ **Owner Only** |
+
+### **Images API (Authenticated)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `POST` | `/api/images` | Upload image | ✅ Yes |
+| `GET` | `/api/images/{id}` | Get image | ✅ Yes |
+| `DELETE` | `/api/images/{id}` | Delete image | ✅ Yes |
+
+### **Documentation & Testing**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/api/docs` | Interactive Swagger UI | ❌ No |
+| `GET` | `/api/doc` | OpenAPI JSON specification | ❌ No |
 
 ## 🎯 Complete Template Features
 
@@ -243,24 +292,65 @@ curl -X POST http://localhost:8787/api/products \
 
 ## 🗄️ Database Schema
 
-### Tenants Table
-| Field | Type | Constraints | Description |
-|-------|------|-------------|-------------|
-| `id` | `text` | Primary Key | Unique tenant identifier |
-| `subdomain` | `text` | Unique, Not Null | Tenant subdomain (e.g., "demo") |
-| `name` | `text` | - | Display name for the tenant |
-| `plan` | `text` | Default: "free" | Subscription plan level |
-| `createdAt` | `integer` | Default: current timestamp | Unix timestamp of creation |
+### **Platform Layer (Multi-Tenant Foundation)**
+| Table | Purpose | Key Fields |
+|-------|---------|------------|
+| `tenants` | Tenant isolation | `id`, `name`, `createdAt` |
+| `users` | User management | `id`, `tenantId`, `email`, `role`, `passwordHash` |
+| `sites` | Site management | `id`, `tenantId`, `slug`, `title`, `url` |
 
-### Products Table
-| Field | Type | Constraints | Description |
-|-------|------|-------------|-------------|
-| `id` | `text` | Primary Key | Unique product identifier |
-| `tenantId` | `text` | Foreign Key, Not Null | References tenants.id |
-| `title` | `text` | Not Null | Product name/title |
-| `priceCents` | `integer` | Not Null | Price in cents (e.g., 1999 = $19.99) |
-| `imageKey` | `text` | Optional | R2 object key for product image |
-| `published` | `boolean` | Default: true | Whether product is visible to customers |
+### **Catalog Layer (E-commerce Data)**
+| Table | Purpose | Key Fields |
+|-------|---------|------------|
+| `categories` | Product categories | `id`, `tenantId`, `siteId`, `slug`, `name`, `parentId` |
+| `products` | Product catalog | `id`, `tenantId`, `siteId`, `slug`, `title`, `description`, `status` |
+| `product_images` | Product images | `id`, `tenantId`, `siteId`, `productId`, `url`, `alt` |
+| `product_variants` | Product variants | `id`, `tenantId`, `siteId`, `productId`, `sku`, `priceAmountCents` |
+| `inventory` | Stock management | `id`, `tenantId`, `siteId`, `variantId`, `quantity`, `safetyStock` |
+
+### **Security Features**
+- **Tenant Isolation**: All tables include `tenantId` for data separation
+- **Foreign Key Constraints**: Proper referential integrity
+- **Unique Constraints**: Prevent duplicate slugs within tenant/site scope
+- **Role-Based Access**: User roles (owner, admin, staff) for authorization
+
+## 🔒 Security Model
+
+### **Public Read Access (No Authentication Required)**
+- **Products**: Anyone can browse and view products for frontend display
+- **Categories**: Anyone can browse and view categories for frontend display
+- **Perfect for E-commerce**: Customers can browse stores without authentication
+
+### **Authenticated Write Operations (Authentication + Ownership Required)**
+- **Product Management**: Only authenticated users can create/update/delete products
+- **Category Management**: Only authenticated users can create/update/delete categories
+- **Tenant Isolation**: Users can only modify data from their own tenant
+- **Cross-Tenant Protection**: Users cannot access or modify other tenants' data
+
+### **Authentication Flow**
+1. **Registration**: Create tenant and user account
+2. **Login**: Receive JWT token with tenant information
+3. **API Calls**: Include JWT token in Authorization header
+4. **Automatic Filtering**: All queries automatically filtered by user's tenant
+5. **Ownership Validation**: Users can only modify data they own
+
+### **Example Security Test**
+```bash
+# ✅ Public read access (works without auth)
+curl "http://localhost:8787/api/products?tenantId=tenant-123"
+
+# ❌ Write operations require authentication
+curl -X POST http://localhost:8787/api/products \
+  -H "Content-Type: application/json" \
+  -d '{"title": "New Product"}'
+# Returns: {"error": "Authorization header missing or invalid"}
+
+# ✅ Authenticated write (works with valid token)
+curl -X POST http://localhost:8787/api/products \
+  -H "Authorization: Bearer <jwt-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "New Product", "siteId": "site-123"}'
+```
 
 ## 🔄 Development Workflow
 

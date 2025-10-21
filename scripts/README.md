@@ -1,6 +1,6 @@
 # Scripts Directory
 
-This directory contains comprehensive development automation scripts for the Shop Edge project. All scripts are designed to provide a seamless development experience with proper error handling, validation, and user-friendly output.
+This directory contains comprehensive development automation scripts for the Shop Edge multi-tenant e-commerce API. All scripts are designed to provide a seamless development experience with proper error handling, validation, and user-friendly output for building and managing e-commerce platforms.
 
 ## 🚀 Quick Reference
 
@@ -45,14 +45,16 @@ This directory contains comprehensive development automation scripts for the Sho
 - ✅ Installs project dependencies
 - ✅ Installs Wrangler CLI globally
 - ✅ Verifies Cloudflare authentication
-- ✅ Creates D1 database
+- ✅ Creates D1 database for multi-tenant e-commerce
 - ✅ Generates and applies migrations
-- ✅ Provides next steps
+- ✅ Sets up tenant isolation and security
+- ✅ Provides next steps for e-commerce development
 
 **Prerequisites**:
 - Node.js v18 or later
 - Internet connection
 - Cloudflare account
+- Understanding of multi-tenant architecture
 
 ### Development Script: `dev.sh`
 **Purpose**: Start development server with validation
@@ -67,13 +69,14 @@ This directory contains comprehensive development automation scripts for the Sho
 - Database existence validation
 - Hot reload development server
 - Real-time error reporting
-- API documentation at `/api/docs`
-- Interactive Swagger UI
+- Multi-tenant e-commerce API testing
+- Interactive Swagger UI with security documentation
 
 **Output**: 
 - Development server at `http://localhost:8787`
 - API documentation at `http://localhost:8787/api/docs`
 - Database studio at `https://local.drizzle.studio`
+- Multi-tenant e-commerce endpoints ready for testing
 
 ### Database Script: `db.sh`
 **Purpose**: Comprehensive database management
@@ -94,7 +97,9 @@ This directory contains comprehensive development automation scripts for the Sho
 - Interactive confirmation for destructive operations
 - Clear warnings for data loss
 - Database existence validation
+- Multi-tenant data protection
 - Error handling with helpful messages
+- Tenant isolation verification
 
 ### Testing Scripts
 **Purpose**: Comprehensive testing with Vitest framework
@@ -116,9 +121,12 @@ npm run test:coverage
 **Features**:
 - **Vitest Framework**: Fast testing with Cloudflare Workers simulation
 - **Full API Coverage**: All endpoints tested with various scenarios
+- **Multi-Tenant Testing**: Tenant isolation and security validation
+- **E-commerce Testing**: Product and category management testing
 - **Interactive UI**: Visual test interface with `npm run test:ui`
 - **Type Safety**: Tests run in actual Cloudflare Workers environment
-- **Database Testing**: Full database operations tested
+- **Database Testing**: Full database operations with tenant isolation
+- **Security Testing**: Authentication and authorization validation
 
 ### Deployment Script: `deploy.sh`
 **Purpose**: Cloudflare Workers deployment management
