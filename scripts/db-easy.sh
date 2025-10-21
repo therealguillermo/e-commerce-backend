@@ -91,23 +91,23 @@ reset_database() {
         
         # Drop all tables (in correct order to avoid foreign key constraints)
         print_status "Dropping all tables..."
-        wrangler d1 execute shop-edge-db --command="
-            DROP TABLE IF EXISTS inventory;
-            DROP TABLE IF EXISTS product_variants;
-            DROP TABLE IF EXISTS product_images;
-            DROP TABLE IF EXISTS product_categories;
-            DROP TABLE IF EXISTS products;
-            DROP TABLE IF EXISTS categories;
-            DROP TABLE IF EXISTS domains;
-            DROP TABLE IF EXISTS site_settings;
-            DROP TABLE IF EXISTS sites;
-            DROP TABLE IF EXISTS subscriptions;
-            DROP TABLE IF EXISTS plans;
-            DROP TABLE IF EXISTS users;
-            DROP TABLE IF EXISTS tenants;
-        " || true
+        
+        # Drop tables in correct order (child tables first, then parent tables)
+        # This approach is more reliable than trying to parse the complex JSON output
+        for table in inventory product_variants product_images product_categories products categories images site_settings sites users tenants; do
+            print_status "Dropping table: $table"
+            wrangler d1 execute shop-edge-db --command="DROP TABLE IF EXISTS $table;" || print_warning "Failed to drop $table (may not exist)"
+        done
+        
+        # Drop any remaining tables that might exist (like old plans, subscriptions, domains)
+        for table in plans subscriptions domains; do
+            print_status "Dropping old table: $table"
+            wrangler d1 execute shop-edge-db --command="DROP TABLE IF EXISTS $table;" || print_warning "Failed to drop $table (may not exist)"
+        done
         
         print_status "🔄 Regenerating migrations from schema..."
+        # Remove existing migration files to force full schema generation
+        rm -rf drizzle/0000_*.sql drizzle/0001_*.sql drizzle/meta/
         npm run db:generate
         
         print_status "📝 Applying fresh migrations..."
@@ -151,14 +151,6 @@ fresh_database() {
         
         # Add sample data
         print_status "🌱 Adding sample data..."
-        
-        # Create sample plans
-        wrangler d1 execute shop-edge-db --command="
-            INSERT INTO plans (id, name, max_sites, price_monthly_cents, features) VALUES
-            ('free', 'Free Plan', 1, 0, '{\"maxProducts\": 10, \"maxStorage\": \"1GB\"}'),
-            ('pro', 'Pro Plan', 5, 2999, '{\"maxProducts\": 100, \"maxStorage\": \"10GB\"}'),
-            ('business', 'Business Plan', 20, 9999, '{\"maxProducts\": 1000, \"maxStorage\": \"100GB\"}');
-        "
         
         # Create sample tenant
         wrangler d1 execute shop-edge-db --command="
@@ -259,6 +251,7 @@ wipe_database() {
             DROP TABLE IF EXISTS plans;
             DROP TABLE IF EXISTS users;
             DROP TABLE IF EXISTS tenants;
+            DROP TABLE IF EXISTS images;
         " || true
         
         print_success "💥 Database completely wiped!"

@@ -14,6 +14,7 @@ import {
   generateAccessToken, 
   generateRefreshToken,
   verifyRefreshToken,
+  verifyAccessToken,
   normalizeEmail,
   checkAuthRateLimit,
   recordAuthAttempt
@@ -464,116 +465,146 @@ app.openapi(refreshTokenRoute, async (c) => {
   }
 });
 
-app.openapi(logoutRoute,
-  authMiddleware,
-  async (c) => {
-    try {
-      // In a production system, you might want to maintain a blacklist of tokens
-      // For now, we'll just return success - the client should discard the tokens
-      return c.json({ message: 'Logged out successfully' });
-    } catch (error) {
-      console.error('Error during logout:', error);
-      return c.json({ error: 'Internal server error' }, 500);
+app.openapi(logoutRoute, async (c) => {
+  try {
+    // Check authentication manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
     }
+    
+    const token = authHeader.substring(7);
+    const payload = await verifyAccessToken(token);
+    
+    if (!payload) {
+      return c.json({ error: 'Invalid or expired token' }, 401);
+    }
+    
+    // In a production system, you might want to maintain a blacklist of tokens
+    // For now, we'll just return success - the client should discard the tokens
+    return c.json({ message: 'Logged out successfully' });
+  } catch (error) {
+    console.error('Error during logout:', error);
+    return c.json({ error: 'Internal server error' }, 500);
   }
-);
+});
 
-app.openapi(getMeRoute,
-  authMiddleware,
-  async (c) => {
-    try {
-      const user = c.get('user');
-      
-      const db = createDb(c.env);
-      
-      // Get fresh user data
-      const userData = await db.select()
-        .from(users)
-        .where(eq(users.id, user.userId))
-        .limit(1);
-      
-      if (userData.length === 0) {
-        return c.json({ error: 'User not found' }, 404);
-      }
-      
-      const foundUser = userData[0]!;
-      
-      // Get tenant information
-      const tenant = await db.select()
-        .from(tenants)
-        .where(eq(tenants.id, user.tenantId))
-        .limit(1);
-      
-      if (tenant.length === 0) {
-        return c.json({ error: 'Tenant not found' }, 404);
-      }
-      
-      const foundTenant = tenant[0]!;
-      
-      return c.json({
-        user: {
-          id: foundUser.id,
-          tenantId: foundUser.tenantId,
-          email: foundUser.email,
-          role: foundUser.role,
-          createdAt: foundUser.createdAt
-        },
-        tenant: {
-          id: foundTenant.id,
-          name: foundTenant.name,
-          createdAt: foundTenant.createdAt
-        }
-      });
-      
-    } catch (error) {
-      console.error('Error fetching user profile:', error);
-      return c.json({ error: 'Internal server error' }, 500);
+app.openapi(getMeRoute, async (c) => {
+  try {
+    // Check authentication manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
     }
+    
+    const token = authHeader.substring(7);
+    const payload = await verifyAccessToken(token);
+    
+    if (!payload) {
+      return c.json({ error: 'Invalid or expired token' }, 401);
+    }
+    
+    const db = createDb(c.env);
+    
+    // Get fresh user data
+    const userData = await db.select()
+      .from(users)
+      .where(eq(users.id, payload.userId))
+      .limit(1);
+    
+    if (userData.length === 0) {
+      return c.json({ error: 'User not found' }, 404);
+    }
+    
+    const foundUser = userData[0]!;
+    
+    // Get tenant information
+    const tenant = await db.select()
+      .from(tenants)
+      .where(eq(tenants.id, payload.tenantId))
+      .limit(1);
+    
+    if (tenant.length === 0) {
+      return c.json({ error: 'Tenant not found' }, 404);
+    }
+    
+    const foundTenant = tenant[0]!;
+    
+    return c.json({
+      user: {
+        id: foundUser.id,
+        tenantId: foundUser.tenantId,
+        email: foundUser.email,
+        role: foundUser.role,
+        createdAt: foundUser.createdAt
+      },
+      tenant: {
+        id: foundTenant.id,
+        name: foundTenant.name,
+        createdAt: foundTenant.createdAt
+      }
+    });
+    
+  } catch (error) {
+    console.error('Error fetching user profile:', error);
+    return c.json({ error: 'Internal server error' }, 500);
   }
-);
+});
 
-app.openapi(changePasswordRoute,
-  authMiddleware,
-  async (c) => {
-    try {
-      const db = createDb(c.env);
-      const { currentPassword, newPassword } = c.req.valid('json');
-      const user = c.get('user');
-      
-      // Get current user data
-      const userData = await db.select()
-        .from(users)
-        .where(eq(users.id, user.userId))
-        .limit(1);
-      
-      if (userData.length === 0) {
-        return c.json({ error: 'User not found' }, 404);
-      }
-      
-      const foundUser = userData[0]!;
-      
-      // Verify current password
-      const isCurrentPasswordValid = await verifyPassword(currentPassword, foundUser.passwordHash);
-      
-      if (!isCurrentPasswordValid) {
-        return c.json({ error: 'Current password is incorrect' }, 401);
-      }
-      
-      // Hash new password
-      const newPasswordHash = await hashPassword(newPassword);
-      
-      // Update password
-      await db.update(users)
-        .set({ passwordHash: newPasswordHash })
-        .where(eq(users.id, user.userId));
-      
-      return c.json({ message: 'Password changed successfully' });
-      
-    } catch (error) {
-      console.error('Error changing password:', error);
-      return c.json({ error: 'Internal server error' }, 500);
+app.openapi(changePasswordRoute, async (c) => {
+  try {
+    // Check authentication manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
     }
+    
+    const token = authHeader.substring(7);
+    const payload = await verifyAccessToken(token);
+    
+    if (!payload) {
+      return c.json({ error: 'Invalid or expired token' }, 401);
+    }
+    
+    const db = createDb(c.env);
+    const { currentPassword, newPassword } = c.req.valid('json');
+    
+    // Get current user data
+    const userData = await db.select()
+      .from(users)
+      .where(eq(users.id, payload.userId))
+      .limit(1);
+    
+    if (userData.length === 0) {
+      return c.json({ error: 'User not found' }, 404);
+    }
+    
+    const foundUser = userData[0]!;
+    
+    // Verify current password
+    const isCurrentPasswordValid = await verifyPassword(currentPassword, foundUser.passwordHash);
+    
+    if (!isCurrentPasswordValid) {
+      return c.json({ error: 'Current password is incorrect' }, 401);
+    }
+    
+    // Hash new password
+    const newPasswordHash = await hashPassword(newPassword);
+    
+    // Update password
+    await db.update(users)
+      .set({ passwordHash: newPasswordHash })
+      .where(eq(users.id, payload.userId));
+    
+    return c.json({ message: 'Password changed successfully' });
+    
+  } catch (error) {
+    console.error('Error changing password:', error);
+    return c.json({ error: 'Internal server error' }, 500);
   }
-);
+});
 
 export { app as auth };

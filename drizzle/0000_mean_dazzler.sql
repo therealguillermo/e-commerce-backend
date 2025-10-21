@@ -11,17 +11,20 @@ CREATE TABLE `categories` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `categories_tenant_site_slug_unique` ON `categories` (`tenant_id`,`site_id`,`slug`);--> statement-breakpoint
-CREATE TABLE `domains` (
+CREATE TABLE `images` (
 	`id` text PRIMARY KEY NOT NULL,
 	`tenant_id` text NOT NULL,
 	`site_id` text NOT NULL,
-	`hostname` text NOT NULL,
-	`is_primary` integer DEFAULT false NOT NULL,
+	`r2_key` text NOT NULL,
+	`name` text NOT NULL,
+	`content_type` text NOT NULL,
+	`size_bytes` integer NOT NULL,
+	`created_at` integer DEFAULT (unixepoch()) NOT NULL,
 	FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`site_id`) REFERENCES `sites`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `domains_site_hostname_unique` ON `domains` (`site_id`,`hostname`);--> statement-breakpoint
+CREATE UNIQUE INDEX `images_tenant_site_key_unique` ON `images` (`tenant_id`,`site_id`,`r2_key`);--> statement-breakpoint
 CREATE TABLE `inventory` (
 	`id` text PRIMARY KEY NOT NULL,
 	`tenant_id` text NOT NULL,
@@ -37,14 +40,6 @@ CREATE TABLE `inventory` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `inventory_tenant_site_variant_unique` ON `inventory` (`tenant_id`,`site_id`,`variant_id`);--> statement-breakpoint
-CREATE TABLE `plans` (
-	`id` text PRIMARY KEY NOT NULL,
-	`name` text NOT NULL,
-	`max_sites` integer NOT NULL,
-	`price_monthly_cents` integer NOT NULL,
-	`features` text DEFAULT '{}' NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE `product_categories` (
 	`product_id` text NOT NULL,
 	`category_id` text NOT NULL,
@@ -124,18 +119,6 @@ CREATE TABLE `sites` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `sites_tenant_slug_unique` ON `sites` (`tenant_id`,`slug`);--> statement-breakpoint
-CREATE TABLE `subscriptions` (
-	`id` text PRIMARY KEY NOT NULL,
-	`tenant_id` text NOT NULL,
-	`plan_id` text NOT NULL,
-	`status` text NOT NULL,
-	`current_period_end` integer,
-	`created_at` integer DEFAULT (unixepoch()) NOT NULL,
-	FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON UPDATE no action ON DELETE cascade,
-	FOREIGN KEY (`plan_id`) REFERENCES `plans`(`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "subscriptions_status_check" CHECK(("status" IN ('trial','active','past_due','canceled')))
-);
---> statement-breakpoint
 CREATE TABLE `tenants` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,

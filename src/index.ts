@@ -10,6 +10,9 @@ import { products } from './products';
 import { tenants } from './tenants';
 import { auth } from './auth';
 import { categories } from './catagories';
+import { images } from './images';
+import { sites } from './sites';
+import { authMiddleware } from './auth/middleware/auth';
 
 const app = new OpenAPIHono();
 
@@ -78,6 +81,10 @@ app.route('/api/products', products);
 app.route('/api/tenants', tenants);
 app.route('/api/auth', auth);
 app.route('/api/categories', categories);
+app.route('/api/images', images);
+app.route('/api/sites', sites);
+
+// Authentication middleware is applied at the route level
 
 // OpenAPI documentation
 app.doc('/api/doc', {

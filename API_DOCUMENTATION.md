@@ -5,11 +5,26 @@
 - **Production**: (Your deployed Cloudflare Workers URL)
 
 ## Authentication
-Currently no authentication is required, but endpoints may require specific parameters.
+The API uses JWT-based authentication with Bearer tokens. Most endpoints require authentication except for health checks, registration, and login.
+
+### Authentication Flow
+1. **Register**: Create a new tenant and owner user
+2. **Login**: Get access and refresh tokens
+3. **Use Access Token**: Include `Authorization: Bearer <token>` header
+4. **Refresh Token**: Get new access token when expired
+
+### Token Requirements
+- **Access Token**: Short-lived (15 minutes), required for most operations
+- **Refresh Token**: Long-lived (7 days), used to get new access tokens
+- **Format**: `Authorization: Bearer <jwt_token>`
+
+### Rate Limiting
+- Authentication endpoints have rate limiting (15 minutes cooldown after 5 failed attempts)
+- Rate limiting is based on email address
 
 ---
 
-## Endpoints
+## API Endpoints
 
 ### Health Check Endpoints
 
@@ -17,6 +32,8 @@ Currently no authentication is required, but endpoints may require specific para
 ```http
 GET /
 ```
+
+**Authentication**: None required
 
 **Response:**
 ```json
@@ -31,6 +48,8 @@ GET /
 GET /api/health
 ```
 
+**Authentication**: None required
+
 **Response:**
 ```json
 {
@@ -41,82 +60,389 @@ GET /api/health
 
 ---
 
-### Products Endpoints
+### Authentication Endpoints
 
-#### 1. Get All Products
+#### 1. Register New Tenant
 ```http
-GET /api/products?tenantId={tenantId}
+POST /api/tenants/register
+Content-Type: application/json
 ```
 
-**Parameters:**
-- `tenantId` (required): The tenant ID to filter products
+**Authentication**: None required
 
-**Response:**
+**Request Body:**
 ```json
 {
-  "products": [
+  "tenantName": "My Company",
+  "email": "owner@company.com",
+  "password": "SecurePass123!"
+}
+```
+
+**Password Requirements:**
+- Minimum 8 characters
+- At least one uppercase letter
+- At least one lowercase letter
+- At least one number
+- At least one special character (@$!%*?&)
+
+**Response (201):**
+```json
+{
+  "accessToken": "jwt_access_token",
+  "refreshToken": "jwt_refresh_token",
+  "user": {
+    "id": "user-uuid",
+    "tenantId": "tenant-uuid",
+    "email": "owner@company.com",
+    "role": "owner",
+    "createdAt": 1705312200
+  },
+  "tenant": {
+    "id": "tenant-uuid",
+    "name": "My Company",
+    "createdAt": 1705312200
+  }
+}
+```
+
+**Error Responses:**
+- `409`: Email already registered
+- `429`: Too many registration attempts
+
+#### 2. User Login
+```http
+POST /api/auth/login
+Content-Type: application/json
+```
+
+**Authentication**: None required
+
+**Request Body:**
+```json
+{
+  "email": "user@company.com",
+  "password": "SecurePass123!"
+}
+```
+
+**Response (200):**
+```json
+{
+  "accessToken": "jwt_access_token",
+  "refreshToken": "jwt_refresh_token",
+  "user": {
+    "id": "user-uuid",
+    "tenantId": "tenant-uuid",
+    "email": "user@company.com",
+    "role": "owner",
+    "createdAt": 1705312200
+  },
+  "tenant": {
+    "id": "tenant-uuid",
+    "name": "My Company",
+    "createdAt": 1705312200
+  }
+}
+```
+
+**Error Responses:**
+- `401`: Invalid credentials
+- `429`: Too many login attempts
+
+#### 3. Refresh Access Token
+```http
+POST /api/auth/refresh
+Content-Type: application/json
+```
+
+**Authentication**: None required
+
+**Request Body:**
+```json
+{
+  "refreshToken": "jwt_refresh_token"
+}
+```
+
+**Response (200):**
+```json
+{
+  "accessToken": "new_jwt_access_token",
+  "refreshToken": "new_jwt_refresh_token",
+  "user": {
+    "id": "user-uuid",
+    "tenantId": "tenant-uuid",
+    "email": "user@company.com",
+    "role": "owner",
+    "createdAt": 1705312200
+  },
+  "tenant": {
+    "id": "tenant-uuid",
+    "name": "My Company",
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 4. Logout
+```http
+POST /api/auth/logout
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "message": "Logged out successfully"
+}
+```
+
+#### 5. Get Current User Profile
+```http
+GET /api/auth/me
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "user": {
+    "id": "user-uuid",
+    "tenantId": "tenant-uuid",
+    "email": "user@company.com",
+    "role": "owner",
+    "createdAt": 1705312200
+  },
+  "tenant": {
+    "id": "tenant-uuid",
+    "name": "My Company",
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 6. Change Password
+```http
+POST /api/auth/change-password
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "currentPassword": "OldPass123!",
+  "newPassword": "NewPass123!"
+}
+```
+
+**Response (200):**
+```json
+{
+  "message": "Password changed successfully"
+}
+```
+
+---
+
+### Tenant Management Endpoints
+
+#### 1. Get Tenant Information
+```http
+GET /api/tenants/{tenantId}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: User must belong to the requested tenant
+
+**Parameters:**
+- `tenantId` (path): Tenant UUID
+
+**Response (200):**
+```json
+{
+  "tenant": {
+    "id": "tenant-uuid",
+    "name": "My Company",
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 2. Update Tenant Information
+```http
+PUT /api/tenants/{tenantId}
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Owner role required
+
+**Request Body:**
+```json
+{
+  "name": "Updated Company Name"
+}
+```
+
+**Response (200):**
+```json
+{
+  "tenant": {
+    "id": "tenant-uuid",
+    "name": "Updated Company Name",
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 3. Get Tenant Users
+```http
+GET /api/tenants/{tenantId}/users
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Response (200):**
+```json
+{
+  "users": [
     {
-      "id": "uuid",
-      "tenantId": "tenant-uuid",
-      "title": "Product Name",
-      "priceCents": 1999,
-      "imageKey": "image-key",
-      "published": true
+      "id": "user-uuid",
+      "email": "user@company.com",
+      "role": "owner",
+      "createdAt": 1705312200
     }
   ]
 }
 ```
 
-**Error Response (400):**
+#### 4. Create Tenant User
+```http
+POST /api/tenants/{tenantId}/users
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Request Body:**
 ```json
 {
-  "error": "tenantId is required"
+  "email": "newuser@company.com",
+  "password": "SecurePass123!",
+  "role": "staff"
+}
+```
+
+**Response (201):**
+```json
+{
+  "user": {
+    "id": "user-uuid",
+    "tenantId": "tenant-uuid",
+    "email": "newuser@company.com",
+    "role": "staff",
+    "createdAt": 1705312200
+  }
+}
+```
+
+---
+
+### Products Endpoints
+
+#### 1. Get All Products
+```http
+GET /api/products?tenantId={tenantId}&limit={limit}&offset={offset}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: User must belong to the requested tenant
+
+**Parameters:**
+- `tenantId` (query, required): Tenant UUID
+- `limit` (query, optional): Number of products to return (default: 50, max: 100)
+- `offset` (query, optional): Number of products to skip (default: 0)
+
+**Response (200):**
+```json
+{
+  "products": [
+    {
+      "id": "product-uuid",
+      "tenantId": "tenant-uuid",
+      "siteId": "site-uuid",
+      "slug": "product-slug",
+      "title": "Product Name",
+      "description": "Product description",
+      "status": "draft",
+      "createdAt": 1705312200,
+      "updatedAt": 1705312200
+    }
+  ]
 }
 ```
 
 #### 2. Get Single Product
 ```http
 GET /api/products/{id}
+Authorization: Bearer <access_token>
 ```
 
-**Parameters:**
-- `id` (path): Product ID
+**Authentication**: Required
 
-**Response:**
+**Parameters:**
+- `id` (path): Product UUID
+
+**Response (200):**
 ```json
 {
   "product": {
-    "id": "uuid",
+    "id": "product-uuid",
     "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "slug": "product-slug",
     "title": "Product Name",
-    "priceCents": 1999,
-    "imageKey": "image-key",
-    "published": true
+    "description": "Product description",
+    "status": "draft",
+    "createdAt": 1705312200,
+    "updatedAt": 1705312200
   }
-}
-```
-
-**Error Response (404):**
-```json
-{
-  "error": "Product not found"
 }
 ```
 
 #### 3. Create Product
 ```http
 POST /api/products
+Authorization: Bearer <access_token>
 Content-Type: application/json
 ```
+
+**Authentication**: Required
 
 **Request Body:**
 ```json
 {
   "tenantId": "tenant-uuid",
+  "siteId": "site-uuid",
+  "slug": "product-slug",
   "title": "Product Name",
-  "priceCents": 1999,
-  "imageKey": "image-key",
-  "published": true
+  "description": "Product description",
+  "status": "draft"
 }
 ```
 
@@ -126,62 +452,370 @@ Content-Type: application/json
   "product": {
     "id": "generated-uuid",
     "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "slug": "product-slug",
     "title": "Product Name",
-    "priceCents": 1999,
-    "imageKey": "image-key",
-    "published": true
+    "description": "Product description",
+    "status": "draft",
+    "createdAt": 1705312200,
+    "updatedAt": 1705312200
   }
+}
+```
+
+#### 4. Update Product
+```http
+PUT /api/products/{id}
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "slug": "updated-slug",
+  "title": "Updated Product Name",
+  "description": "Updated description",
+  "status": "active"
+}
+```
+
+**Response (200):**
+```json
+{
+  "product": {
+    "id": "product-uuid",
+    "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "slug": "updated-slug",
+    "title": "Updated Product Name",
+    "description": "Updated description",
+    "status": "active",
+    "createdAt": 1705312200,
+    "updatedAt": 1705312200
+  }
+}
+```
+
+#### 5. Delete Product
+```http
+DELETE /api/products/{id}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "message": "Product deleted successfully"
 }
 ```
 
 ---
 
-## Testing Your API
+### Categories Endpoints
 
-### Using curl
-
-#### Test Health Endpoints
-```bash
-# Test root endpoint
-curl http://localhost:8787/
-
-# Test API health
-curl http://localhost:8787/api/health
+#### 1. Get All Categories
+```http
+GET /api/categories?siteId={siteId}&limit={limit}&offset={offset}
+Authorization: Bearer <access_token>
 ```
 
-#### Test Products Endpoints
-```bash
-# Get all products (replace with actual tenantId)
-curl "http://localhost:8787/api/products?tenantId=your-tenant-id"
+**Authentication**: Required
 
-# Get single product (replace with actual product ID)
-curl http://localhost:8787/api/products/product-id
+**Parameters:**
+- `siteId` (query, required): Site UUID
+- `limit` (query, optional): Number of categories to return (default: 50, max: 100)
+- `offset` (query, optional): Number of categories to skip (default: 0)
 
-# Create a new product
-curl -X POST http://localhost:8787/api/products \
-  -H "Content-Type: application/json" \
-  -d '{
-    "tenantId": "your-tenant-id",
-    "title": "Test Product",
-    "priceCents": 1999,
-    "imageKey": "test-image",
-    "published": true
-  }'
+**Response (200):**
+```json
+{
+  "categories": [
+    {
+      "id": "category-uuid",
+      "tenantId": "tenant-uuid",
+      "siteId": "site-uuid",
+      "slug": "category-slug",
+      "name": "Category Name",
+      "parentId": "parent-category-uuid"
+    }
+  ]
+}
 ```
 
-### Using Browser
-Simply navigate to:
-- `http://localhost:8787/` - Root health check
-- `http://localhost:8787/api/health` - API health check
+#### 2. Get Single Category
+```http
+GET /api/categories/{id}
+Authorization: Bearer <access_token>
+```
 
-### Using Postman/Insomnia
-Import the endpoints above with the base URL `http://localhost:8787`
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "category": {
+    "id": "category-uuid",
+    "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "slug": "category-slug",
+    "name": "Category Name",
+    "parentId": "parent-category-uuid"
+  }
+}
+```
+
+#### 3. Create Category
+```http
+POST /api/categories
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "siteId": "site-uuid",
+  "slug": "category-slug",
+  "name": "Category Name",
+  "parentId": "parent-category-uuid"
+}
+```
+
+**Response (201):**
+```json
+{
+  "category": {
+    "id": "generated-uuid",
+    "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "slug": "category-slug",
+    "name": "Category Name",
+    "parentId": "parent-category-uuid"
+  }
+}
+```
+
+#### 4. Update Category
+```http
+PUT /api/categories/{id}
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "slug": "updated-slug",
+  "name": "Updated Category Name",
+  "parentId": "new-parent-uuid"
+}
+```
+
+**Response (200):**
+```json
+{
+  "category": {
+    "id": "category-uuid",
+    "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "slug": "updated-slug",
+    "name": "Updated Category Name",
+    "parentId": "new-parent-uuid"
+  }
+}
+```
+
+#### 5. Delete Category
+```http
+DELETE /api/categories/{id}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "message": "Category deleted successfully"
+}
+```
+
+#### 6. Get Category Hierarchy
+```http
+GET /api/categories/hierarchy/{siteId}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "categories": [
+    {
+      "id": "category-uuid",
+      "tenantId": "tenant-uuid",
+      "siteId": "site-uuid",
+      "slug": "parent-category",
+      "name": "Parent Category",
+      "parentId": null,
+      "children": [
+        {
+          "id": "child-category-uuid",
+          "tenantId": "tenant-uuid",
+          "siteId": "site-uuid",
+          "slug": "child-category",
+          "name": "Child Category",
+          "parentId": "category-uuid",
+          "children": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+### Images Endpoints
+
+#### 1. Upload Image
+```http
+POST /api/images?tenantId={tenantId}&siteId={siteId}&name={name}
+Authorization: Bearer <access_token>
+Content-Type: multipart/form-data
+```
+
+**Authentication**: Required
+
+**Parameters:**
+- `tenantId` (query, required): Tenant UUID
+- `siteId` (query, required): Site UUID
+- `name` (query, optional): Custom name for the image
+
+**Request Body:**
+- `file` (form-data): Image file
+
+**Response (201):**
+```json
+{
+  "image": {
+    "id": "image-uuid",
+    "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "r2Key": "tenant-uuid/site-uuid/image-uuid/filename.jpg",
+    "name": "filename.jpg",
+    "contentType": "image/jpeg",
+    "sizeBytes": 1024000,
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 2. List Images
+```http
+GET /api/images?tenantId={tenantId}&siteId={siteId}&limit={limit}&offset={offset}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Parameters:**
+- `tenantId` (query, required): Tenant UUID
+- `siteId` (query, optional): Site UUID to filter by
+- `limit` (query, optional): Number of images to return
+- `offset` (query, optional): Number of images to skip
+
+**Response (200):**
+```json
+{
+  "images": [
+    {
+      "id": "image-uuid",
+      "tenantId": "tenant-uuid",
+      "siteId": "site-uuid",
+      "r2Key": "tenant-uuid/site-uuid/image-uuid/filename.jpg",
+      "name": "filename.jpg",
+      "contentType": "image/jpeg",
+      "sizeBytes": 1024000,
+      "createdAt": 1705312200
+    }
+  ]
+}
+```
+
+#### 3. Get Raw Image
+```http
+GET /api/images/raw/{id}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+- Content-Type: `image/jpeg` (or appropriate image type)
+- Body: Raw image bytes
 
 ---
 
 ## Error Responses
 
-All endpoints may return these error responses:
+### Common Error Codes
+
+**400 Bad Request:**
+```json
+{
+  "error": "Invalid request data",
+  "details": "Specific validation error message"
+}
+```
+
+**401 Unauthorized:**
+```json
+{
+  "error": "Authorization header missing or invalid"
+}
+```
+
+**403 Forbidden:**
+```json
+{
+  "error": "Access denied",
+  "required": ["owner"],
+  "current": "staff"
+}
+```
+
+**404 Not Found:**
+```json
+{
+  "error": "Resource not found"
+}
+```
+
+**409 Conflict:**
+```json
+{
+  "error": "Resource already exists"
+}
+```
+
+**429 Too Many Requests:**
+```json
+{
+  "error": "Too many requests",
+  "retryAfter": 900
+}
+```
 
 **500 Internal Server Error:**
 ```json
@@ -192,10 +826,104 @@ All endpoints may return these error responses:
 
 ---
 
+## Authentication & Authorization
+
+### User Roles
+- **owner**: Full access to tenant and all resources
+- **admin**: Access to tenant management and user management
+- **staff**: Limited access to tenant resources
+
+### Middleware Limitations
+1. **Authentication Middleware**: Validates JWT tokens and extracts user information
+2. **Tenant Isolation**: Ensures users can only access their own tenant's data
+3. **Role-based Access**: Restricts certain operations to specific roles
+4. **Rate Limiting**: Prevents brute force attacks on authentication endpoints
+
+### Security Features
+- JWT tokens with expiration
+- Password complexity requirements
+- Rate limiting on authentication endpoints
+- Tenant data isolation
+- Role-based access control
+
+---
+
+## Testing Your API
+
+### Using curl
+
+#### Authentication Flow
+```bash
+# 1. Register a new tenant
+curl -X POST http://localhost:8787/api/tenants/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tenantName": "Test Company",
+    "email": "test@example.com",
+    "password": "TestPass123!"
+  }'
+
+# 2. Login (if you already have an account)
+curl -X POST http://localhost:8787/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "test@example.com",
+    "password": "TestPass123!"
+  }'
+
+# 3. Use the access token for authenticated requests
+curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  http://localhost:8787/api/auth/me
+```
+
+#### Test Products
+```bash
+# Get products (requires authentication)
+curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  "http://localhost:8787/api/products?tenantId=YOUR_TENANT_ID"
+
+# Create a product
+curl -X POST http://localhost:8787/api/products \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tenantId": "YOUR_TENANT_ID",
+    "siteId": "YOUR_SITE_ID",
+    "slug": "test-product",
+    "title": "Test Product",
+    "description": "A test product",
+    "status": "draft"
+  }'
+```
+
+#### Test Images
+```bash
+# Upload an image
+curl -X POST "http://localhost:8787/api/images?tenantId=YOUR_TENANT_ID&siteId=YOUR_SITE_ID" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -F "file=@/path/to/image.jpg"
+
+# List images
+curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  "http://localhost:8787/api/images?tenantId=YOUR_TENANT_ID"
+```
+
+### Using Browser
+Navigate to:
+- `http://localhost:8787/` - Root health check
+- `http://localhost:8787/api/health` - API health check
+- `http://localhost:8787/api/docs` - Interactive API documentation (Swagger UI)
+
+---
+
 ## Development Notes
 
-- The server runs on `http://localhost:8787` during development
-- All endpoints support CORS
-- Request/response logging is enabled
-- The API uses Hono framework with Cloudflare Workers
-- Database operations use Drizzle ORM with D1 database
+- **Framework**: Hono with OpenAPI integration
+- **Database**: Drizzle ORM with Cloudflare D1
+- **Storage**: Cloudflare R2 for images
+- **Authentication**: JWT with bcrypt password hashing
+- **Validation**: Zod schemas for request/response validation
+- **CORS**: Enabled for all origins
+- **Logging**: Request/response logging enabled
+- **Rate Limiting**: Applied to authentication endpoints
+- **Multi-tenancy**: Complete tenant isolation enforced

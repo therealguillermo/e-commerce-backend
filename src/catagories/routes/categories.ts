@@ -11,8 +11,13 @@ import {
   CategoriesResponseSchema, 
   ErrorResponseSchema 
 } from '../../lib/validation/schemas';
+import { authMiddleware, enforceTenantIsolation } from '../../auth/middleware/auth';
+import { requireAuth } from '../../auth/helpers/auth-helper';
 
 const app = new OpenAPIHono();
+
+// Note: Authentication middleware is applied per route
+// GET routes are public, write operations require authentication
 
 // Route definitions
 const getCategoriesRoute = createRoute({
@@ -22,7 +27,11 @@ const getCategoriesRoute = createRoute({
   summary: 'Get all categories',
   description: 'Retrieve all categories for a tenant and site',
   request: {
-    query: GetCategoriesQuerySchema,
+    query: z.object({
+      siteId: z.string().uuid('Invalid site ID format'),
+      limit: z.coerce.number().int().min(1).max(100).default(50).optional(),
+      offset: z.coerce.number().int().min(0).default(0).optional(),
+    }),
   },
   responses: {
     200: {
@@ -271,9 +280,6 @@ const getCategoryHierarchyRoute = createRoute({
     params: z.object({
       siteId: z.string().uuid('Invalid site ID format'),
     }),
-    query: z.object({
-      tenantId: z.string().uuid('Invalid tenant ID format'),
-    }),
   },
   responses: {
     200: {
@@ -317,14 +323,12 @@ const getCategoryHierarchyRoute = createRoute({
 app.openapi(getCategoriesRoute, async (c) => {
   try {
     const db = createDb(c.env);
-    const { tenantId, siteId, limit = 50, offset = 0 } = c.req.valid('query');
+    const { siteId, limit = 50, offset = 0 } = c.req.valid('query');
 
+    // Public access - no authentication required
     const allCategories = await db.select()
       .from(categories)
-      .where(and(
-        eq(categories.tenantId, tenantId),
-        eq(categories.siteId, siteId)
-      ))
+      .where(eq(categories.siteId, siteId))
       .limit(limit)
       .offset(offset);
     
@@ -340,7 +344,11 @@ app.openapi(getCategoryRoute, async (c) => {
     const db = createDb(c.env);
     const { id } = c.req.valid('param');
     
-    const category = await db.select().from(categories).where(eq(categories.id, id)).limit(1);
+    // Public access - no authentication required
+    const category = await db.select()
+      .from(categories)
+      .where(eq(categories.id, id))
+      .limit(1);
     
     if (category.length === 0) {
       return c.json({ error: 'Category not found' }, 404);
@@ -355,14 +363,24 @@ app.openapi(getCategoryRoute, async (c) => {
 
 app.openapi(createCategoryRoute, async (c) => {
   try {
+    // Apply authentication middleware manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    
     const db = createDb(c.env);
     const body = c.req.valid('json');
+    const userTenantId = user.tenantId;
     
     // Check if slug already exists for this tenant and site
     const existingCategory = await db.select()
       .from(categories)
       .where(and(
-        eq(categories.tenantId, body.tenantId),
+        eq(categories.tenantId, userTenantId),
         eq(categories.siteId, body.siteId),
         eq(categories.slug, body.slug)
       ))
@@ -378,7 +396,7 @@ app.openapi(createCategoryRoute, async (c) => {
         .from(categories)
         .where(and(
           eq(categories.id, body.parentId),
-          eq(categories.tenantId, body.tenantId),
+          eq(categories.tenantId, userTenantId),
           eq(categories.siteId, body.siteId)
         ))
         .limit(1);
@@ -390,7 +408,7 @@ app.openapi(createCategoryRoute, async (c) => {
     
     const newCategory = {
       id: crypto.randomUUID(),
-      tenantId: body.tenantId,
+      tenantId: userTenantId,
       siteId: body.siteId,
       slug: body.slug,
       name: body.name,
@@ -402,18 +420,39 @@ app.openapi(createCategoryRoute, async (c) => {
     return c.json({ category: newCategory }, 201);
   } catch (error) {
     console.error('Error creating category:', error);
+    if (error instanceof Error) {
+      if (error.message.includes('Authorization') || error.message.includes('Invalid') || error.message.includes('Access denied')) {
+        return c.json({ error: error.message }, 401);
+      }
+    }
     return c.json({ error: 'Internal server error' }, 500);
   }
 });
 
 app.openapi(updateCategoryRoute, async (c) => {
   try {
+    // Apply authentication middleware manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    
     const db = createDb(c.env);
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
+    const userTenantId = user.tenantId;
     
-    // Check if category exists
-    const existingCategory = await db.select().from(categories).where(eq(categories.id, id)).limit(1);
+    // Check if category exists and belongs to user's tenant
+    const existingCategory = await db.select()
+      .from(categories)
+      .where(and(
+        eq(categories.id, id),
+        eq(categories.tenantId, userTenantId)
+      ))
+      .limit(1);
     if (existingCategory.length === 0) {
       return c.json({ error: 'Category not found' }, 404);
     }
@@ -425,7 +464,7 @@ app.openapi(updateCategoryRoute, async (c) => {
       const slugConflict = await db.select()
         .from(categories)
         .where(and(
-          eq(categories.tenantId, currentCategory.tenantId),
+          eq(categories.tenantId, userTenantId),
           eq(categories.siteId, currentCategory.siteId),
           eq(categories.slug, body.slug)
         ))
@@ -444,7 +483,7 @@ app.openapi(updateCategoryRoute, async (c) => {
           .from(categories)
           .where(and(
             eq(categories.id, body.parentId),
-            eq(categories.tenantId, currentCategory.tenantId),
+            eq(categories.tenantId, userTenantId),
             eq(categories.siteId, currentCategory.siteId)
           ))
           .limit(1);
@@ -476,17 +515,38 @@ app.openapi(updateCategoryRoute, async (c) => {
     return c.json({ category: updatedCategory[0] });
   } catch (error) {
     console.error('Error updating category:', error);
+    if (error instanceof Error) {
+      if (error.message.includes('Authorization') || error.message.includes('Invalid') || error.message.includes('Access denied')) {
+        return c.json({ error: error.message }, 401);
+      }
+    }
     return c.json({ error: 'Internal server error' }, 500);
   }
 });
 
 app.openapi(deleteCategoryRoute, async (c) => {
   try {
+    // Apply authentication middleware manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    
     const db = createDb(c.env);
     const { id } = c.req.valid('param');
+    const userTenantId = user.tenantId;
     
-    // Check if category exists
-    const existingCategory = await db.select().from(categories).where(eq(categories.id, id)).limit(1);
+    // Check if category exists and belongs to user's tenant
+    const existingCategory = await db.select()
+      .from(categories)
+      .where(and(
+        eq(categories.id, id),
+        eq(categories.tenantId, userTenantId)
+      ))
+      .limit(1);
     if (existingCategory.length === 0) {
       return c.json({ error: 'Category not found' }, 404);
     }
@@ -507,6 +567,11 @@ app.openapi(deleteCategoryRoute, async (c) => {
     return c.json({ message: 'Category deleted successfully' });
   } catch (error) {
     console.error('Error deleting category:', error);
+    if (error instanceof Error) {
+      if (error.message.includes('Authorization') || error.message.includes('Invalid') || error.message.includes('Access denied')) {
+        return c.json({ error: error.message }, 401);
+      }
+    }
     return c.json({ error: 'Internal server error' }, 500);
   }
 });
@@ -515,19 +580,19 @@ app.openapi(getCategoryHierarchyRoute, async (c) => {
   try {
     const db = createDb(c.env);
     const { siteId } = c.req.valid('param');
-    const { tenantId } = c.req.valid('query');
+    const userTenantId = c.get('userTenantId');
     
     // Get all categories for this site
     const allCategories = await db.select()
       .from(categories)
       .where(and(
-        eq(categories.tenantId, tenantId),
+        eq(categories.tenantId, userTenantId),
         eq(categories.siteId, siteId)
       ));
     
     // Build hierarchy
-    const categoryMap = new Map();
-    const rootCategories = [];
+    const categoryMap = new Map<string, any>();
+    const rootCategories: any[] = [];
     
     // First pass: create map of all categories
     allCategories.forEach(category => {

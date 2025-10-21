@@ -6,6 +6,7 @@ import type { JWTPayload } from '../../lib/validation/schemas';
 declare module 'hono' {
   interface ContextVariableMap {
     user: JWTPayload;
+    userTenantId: string;
   }
 }
 
@@ -70,6 +71,43 @@ export const requireTenantAccess = async (c: Context, next: Next): Promise<Respo
   if (requestedTenantId && requestedTenantId !== user.tenantId) {
     return c.json({ error: 'Access denied to this tenant' }, 403);
   }
+  
+  await next();
+};
+
+// Enhanced tenant ownership validation for data access
+export const validateTenantOwnership = async (c: Context, next: Next): Promise<Response | void> => {
+  const user = c.get('user');
+  
+  if (!user) {
+    return c.json({ error: 'Authentication required' }, 401);
+  }
+  
+  // For routes that accept tenantId in body, validate it matches user's tenant
+  if (c.req.method === 'POST' || c.req.method === 'PUT' || c.req.method === 'PATCH') {
+    try {
+      const body = await c.req.json();
+      if (body.tenantId && body.tenantId !== user.tenantId) {
+        return c.json({ error: 'Cannot create or modify resources for other tenants' }, 403);
+      }
+    } catch (error) {
+      // If JSON parsing fails, continue - validation will happen in route handler
+    }
+  }
+  
+  await next();
+};
+
+// Middleware to ensure user can only access their own tenant's data
+export const enforceTenantIsolation = async (c: Context, next: Next): Promise<Response | void> => {
+  const user = c.get('user');
+  
+  if (!user) {
+    return c.json({ error: 'Authentication required' }, 401);
+  }
+  
+  // Set the user's tenantId in context for route handlers to use
+  c.set('userTenantId', user.tenantId);
   
   await next();
 };

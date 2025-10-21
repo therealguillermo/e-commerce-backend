@@ -32,32 +32,6 @@ export const users = sqliteTable(
   })
 );
 
-export const plans = sqliteTable("plans", {
-  id: text("id").primaryKey(), // e.g., free, pro, business
-  name: text("name").notNull(),
-  maxSites: integer("max_sites").notNull(),
-  priceMonthlyCents: integer("price_monthly_cents").notNull(),
-  // JSON stored as text with JSON semantics
-  features: text("features", { mode: "json" }).$type<Record<string, unknown>>().default({}).notNull(),
-});
-
-export const subscriptions = sqliteTable(
-  "subscriptions",
-  {
-    id: text("id").primaryKey(), // uuid
-    tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
-    planId: text("plan_id").notNull().references(() => plans.id),
-    status: text("status").notNull(), // trial|active|past_due|canceled
-    currentPeriodEnd: integer("current_period_end"), // unix seconds, nullable
-    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
-  },
-  (t) => ({
-    subscriptionsStatusCheck: check(
-      "subscriptions_status_check",
-      sql`("status" IN ('trial','active','past_due','canceled'))`
-    ),
-  })
-);
 
 // Layer B — Sites
 export const sites = sqliteTable(
@@ -85,7 +59,8 @@ export const siteSettings = sqliteTable(
     tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
     siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
     siteTitle: text("site_title"),
-    logoUrl: text("logo_url"),
+    logoUrl: text("logo_url"), // deprecated - use logoImageId instead
+    logoImageId: text("logo_image_id").references(() => images.id, { onDelete: "set null" }),
     theme: text("theme"),
     config: text("config", { mode: "json" }).$type<Record<string, unknown>>().default({}).notNull(),
   },
@@ -94,22 +69,6 @@ export const siteSettings = sqliteTable(
   })
 );
 
-export const domains = sqliteTable(
-  "domains",
-  {
-    id: text("id").primaryKey(), // uuid
-    tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
-    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
-    hostname: text("hostname").notNull(),
-    isPrimary: integer("is_primary", { mode: "boolean" }).default(false).notNull(),
-  },
-  (t) => ({
-    domainsSiteHostnameUnique: uniqueIndex("domains_site_hostname_unique").on(
-      t.siteId,
-      t.hostname
-    ),
-  })
-);
 
 // Layer C — Catalog
 export const categories = sqliteTable(
@@ -144,6 +103,7 @@ export const products = sqliteTable(
     title: text("title").notNull(),
     description: text("description"),
     status: text("status").notNull(), // draft|active|archived
+    mainImageId: text("main_image_id").references(() => images.id, { onDelete: "set null" }),
     createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
     updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
     deletedAt: integer("deleted_at"),
@@ -178,10 +138,32 @@ export const productImages = sqliteTable("product_images", {
   tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
   productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
-  url: text("url").notNull(),
+  imageId: text("image_id").notNull().references(() => images.id, { onDelete: "cascade" }),
   alt: text("alt"),
   position: integer("position").default(0).notNull(),
 });
+
+// Layer D — Media
+export const images = sqliteTable(
+  "images",
+  {
+    id: text("id").primaryKey(), // uuid
+    tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    r2Key: text("r2_key").notNull(), // key in R2 bucket
+    name: text("name").notNull(), // original filename
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
+  },
+  (t) => ({
+    imagesTenantSiteKeyUnique: uniqueIndex("images_tenant_site_key_unique").on(
+      t.tenantId,
+      t.siteId,
+      t.r2Key
+    ),
+  })
+);
 
 export const productVariants = sqliteTable(
   "product_variants",

@@ -2,7 +2,7 @@ import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import { createDb } from '../../lib/database/db';
 import { products } from '../../db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { 
   CreateProductSchema, 
   UpdateProductSchema, 
@@ -11,8 +11,13 @@ import {
   ProductsResponseSchema,
   ErrorResponseSchema 
 } from '../../lib/validation/schemas';
+import { authMiddleware, enforceTenantIsolation } from '../../auth/middleware/auth';
+import { requireAuth, requireTenantAccess } from '../../auth/helpers/auth-helper';
 
 const app = new OpenAPIHono();
+
+// Note: Authentication middleware is applied per route
+// GET routes are public, write operations require authentication
 
 // Route definitions
 const getProductsRoute = createRoute({
@@ -251,6 +256,7 @@ app.openapi(getProductsRoute, async (c) => {
     const db = createDb(c.env);
     const { tenantId, limit = 50, offset = 0 } = c.req.valid('query');
 
+    // Public access - no authentication required
     const allProducts = await db.select()
       .from(products)
       .where(eq(products.tenantId, tenantId))
@@ -269,6 +275,7 @@ app.openapi(getProductRoute, async (c) => {
     const db = createDb(c.env);
     const { id } = c.req.valid('param');
     
+    // Public access - no authentication required
     const product = await db.select().from(products).where(eq(products.id, id)).limit(1);
     
     if (product.length === 0) {
@@ -284,13 +291,28 @@ app.openapi(getProductRoute, async (c) => {
 
 app.openapi(createProductRoute, async (c) => {
   try {
+    // Apply authentication middleware manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const token = authHeader.substring(7);
+    const user = await requireAuth(c);
+    
     const db = createDb(c.env);
     const body = c.req.valid('json');
+    
+    // Validate that user can only create products in their own tenant
+    if (body.tenantId && body.tenantId !== user.tenantId) {
+      return c.json({ error: 'Cannot create products for other tenants' }, 403);
+    }
     
     const now = Math.floor(Date.now() / 1000);
     const newProduct = {
       id: crypto.randomUUID(),
-      tenantId: body.tenantId,
+      tenantId: user.tenantId, // Use authenticated user's tenantId
       siteId: body.siteId,
       slug: body.slug,
       title: body.title,
@@ -305,20 +327,39 @@ app.openapi(createProductRoute, async (c) => {
     return c.json({ product: newProduct }, 201);
   } catch (error) {
     console.error('Error creating product:', error);
+    if (error instanceof Error) {
+      if (error.message.includes('Authorization') || error.message.includes('Invalid') || error.message.includes('Access denied')) {
+        return c.json({ error: error.message }, 401);
+      }
+    }
     return c.json({ error: 'Internal server error' }, 500);
   }
 });
 
 app.openapi(updateProductRoute, async (c) => {
   try {
+    // Apply authentication middleware manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    
     const db = createDb(c.env);
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
     
-    // Check if product exists
+    // Check if product exists and belongs to user's tenant
     const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
     if (existingProduct.length === 0) {
       return c.json({ error: 'Product not found' }, 404);
+    }
+    
+    // Check if product belongs to user's tenant
+    if (existingProduct[0].tenantId !== user.tenantId) {
+      return c.json({ error: 'Access denied to this product' }, 403);
     }
     
     // Update product with timestamp
@@ -337,19 +378,38 @@ app.openapi(updateProductRoute, async (c) => {
     return c.json({ product: updatedProduct[0] });
   } catch (error) {
     console.error('Error updating product:', error);
+    if (error instanceof Error) {
+      if (error.message.includes('Authorization') || error.message.includes('Invalid') || error.message.includes('Access denied')) {
+        return c.json({ error: error.message }, 401);
+      }
+    }
     return c.json({ error: 'Internal server error' }, 500);
   }
 });
 
 app.openapi(deleteProductRoute, async (c) => {
   try {
+    // Apply authentication middleware manually
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    
     const db = createDb(c.env);
     const { id } = c.req.valid('param');
     
-    // Check if product exists
+    // Check if product exists and belongs to user's tenant
     const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
     if (existingProduct.length === 0) {
       return c.json({ error: 'Product not found' }, 404);
+    }
+    
+    // Check if product belongs to user's tenant
+    if (existingProduct[0].tenantId !== user.tenantId) {
+      return c.json({ error: 'Access denied to this product' }, 403);
     }
     
     // Delete product
@@ -358,6 +418,11 @@ app.openapi(deleteProductRoute, async (c) => {
     return c.json({ message: 'Product deleted successfully' });
   } catch (error) {
     console.error('Error deleting product:', error);
+    if (error instanceof Error) {
+      if (error.message.includes('Authorization') || error.message.includes('Invalid') || error.message.includes('Access denied')) {
+        return c.json({ error: error.message }, 401);
+      }
+    }
     return c.json({ error: 'Internal server error' }, 500);
   }
 });

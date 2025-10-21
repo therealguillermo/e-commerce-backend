@@ -153,8 +153,18 @@ reset_database() {
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         print_status "Resetting database..."
         
-        # Drop all tables and recreate
-        wrangler d1 execute shop-edge-db --command="DROP TABLE IF EXISTS products; DROP TABLE IF EXISTS tenants;"
+        # Drop tables in correct order (child tables first, then parent tables)
+        # This approach is more reliable than trying to parse the complex JSON output
+        for table in inventory product_variants product_images product_categories products categories images site_settings sites users tenants; do
+            print_status "Dropping table: $table"
+            wrangler d1 execute shop-edge-db --command="DROP TABLE IF EXISTS $table;" || print_warning "Failed to drop $table (may not exist)"
+        done
+        
+        # Drop any remaining tables that might exist (like old plans, subscriptions, domains)
+        for table in plans subscriptions domains; do
+            print_status "Dropping old table: $table"
+            wrangler d1 execute shop-edge-db --command="DROP TABLE IF EXISTS $table;" || print_warning "Failed to drop $table (may not exist)"
+        done
         
         # Apply migrations to recreate tables
         npm run db:migrate
@@ -210,16 +220,28 @@ seed_database() {
     
     # Create a sample tenant
     wrangler d1 execute shop-edge-db --command="
-        INSERT OR IGNORE INTO tenants (id, subdomain, name, plan) 
-        VALUES ('tenant-1', 'demo', 'Demo Store', 'free');
+        INSERT OR IGNORE INTO tenants (id, name) 
+        VALUES ('tenant-1', 'Demo Store');
+    "
+    
+    # Create sample user
+    wrangler d1 execute shop-edge-db --command="
+        INSERT OR IGNORE INTO users (id, tenant_id, email, password_hash, role) 
+        VALUES ('user-1', 'tenant-1', 'admin@demo.com', 'hashed_password_here', 'owner');
+    "
+    
+    # Create sample site
+    wrangler d1 execute shop-edge-db --command="
+        INSERT OR IGNORE INTO sites (id, tenant_id, slug, title) 
+        VALUES ('site-1', 'tenant-1', 'main', 'Demo Store');
     "
     
     # Create sample products
     wrangler d1 execute shop-edge-db --command="
-        INSERT OR IGNORE INTO products (id, tenant_id, title, price_cents, published) VALUES
-        ('product-1', 'tenant-1', 'Sample Product 1', 1999, 1),
-        ('product-2', 'tenant-1', 'Sample Product 2', 2999, 1),
-        ('product-3', 'tenant-1', 'Sample Product 3', 3999, 0);
+        INSERT OR IGNORE INTO products (id, tenant_id, site_id, slug, title, description, status) VALUES
+        ('product-1', 'tenant-1', 'site-1', 'sample-product-1', 'Sample Product 1', 'This is a sample product', 'active'),
+        ('product-2', 'tenant-1', 'site-1', 'sample-product-2', 'Sample Product 2', 'Another sample product', 'active'),
+        ('product-3', 'tenant-1', 'site-1', 'sample-product-3', 'Sample Product 3', 'Draft product', 'draft');
     "
     
     print_success "Sample data seeded successfully"
