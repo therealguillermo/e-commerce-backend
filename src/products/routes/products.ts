@@ -55,7 +55,7 @@ const getProductsRoute = createRoute({
   path: '/',
   tags: ['Products'],
   summary: 'Get all products',
-  description: 'Retrieve all products for a tenant',
+  description: 'Retrieve products for a tenant. Optionally filter by site and/or category.',
   request: {
     query: GetProductsQuerySchema,
   },
@@ -284,12 +284,39 @@ const deleteProductRoute = createRoute({
 app.openapi(getProductsRoute, async (c) => {
   try {
     const db = createDb(c.env);
-    const { tenantId, limit = 50, offset = 0 } = c.req.valid('query');
+    const { tenantId, siteId, categoryId, limit = 50, offset = 0 } = c.req.valid('query');
 
     // Public access - no authentication required
+    // Build query conditions
+    const conditions = [eq(products.tenantId, tenantId)];
+    
+    // Add siteId filter if provided
+    if (siteId) {
+      conditions.push(eq(products.siteId, siteId));
+    }
+    
+    // Add categoryId filter if provided
+    if (categoryId) {
+      // Validate that the category exists and belongs to the tenant (and site if provided)
+      const category = await db.select()
+        .from(categories)
+        .where(and(
+          eq(categories.id, categoryId),
+          eq(categories.tenantId, tenantId),
+          ...(siteId ? [eq(categories.siteId, siteId)] : [])
+        ))
+        .limit(1);
+      
+      if (category.length === 0) {
+        return c.json({ error: 'Category not found or does not belong to the specified tenant/site' }, 400);
+      }
+      
+      conditions.push(eq(products.categoryId, categoryId));
+    }
+    
     const allProducts = await db.select()
       .from(products)
-      .where(eq(products.tenantId, tenantId))
+      .where(and(...conditions))
       .limit(limit)
       .offset(offset);
     

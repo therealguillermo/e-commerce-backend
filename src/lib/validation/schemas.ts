@@ -122,6 +122,8 @@ export const UpdateCategorySchema = z.object({
 // Query parameter schemas
 export const GetProductsQuerySchema = z.object({
   tenantId: z.string().uuid('Invalid tenant ID format'),
+  siteId: z.string().uuid('Invalid site ID format').optional(),
+  categoryId: z.string().uuid('Invalid category ID format').optional(),
   limit: z.string().regex(/^\d+$/).transform(Number).optional(),
   offset: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
