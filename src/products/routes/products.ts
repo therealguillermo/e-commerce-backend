@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import { createDb } from '../../lib/database/db';
-import { products } from '../../db/schema';
+import { products, categories } from '../../db/schema';
 import { eq, and } from 'drizzle-orm';
 import { 
   CreateProductSchema, 
@@ -18,6 +18,36 @@ const app = new OpenAPIHono();
 
 // Note: Authentication middleware is applied per route
 // GET routes are public, write operations require authentication
+
+// Helper function to get or create the "Main" category for a site
+async function getOrCreateMainCategory(db: ReturnType<typeof createDb>, tenantId: string, siteId: string) {
+  // Try to find existing Main category
+  const existingMain = await db.select()
+    .from(categories)
+    .where(and(
+      eq(categories.tenantId, tenantId),
+      eq(categories.siteId, siteId),
+      eq(categories.slug, 'main')
+    ))
+    .limit(1);
+  
+  if (existingMain.length > 0) {
+    return existingMain[0];
+  }
+  
+  // Create Main category if it doesn't exist
+  const mainCategory = {
+    id: crypto.randomUUID(),
+    tenantId,
+    siteId,
+    slug: 'main',
+    name: 'Main',
+    parentId: null,
+  };
+  
+  await db.insert(categories).values(mainCategory);
+  return mainCategory;
+}
 
 // Route definitions
 const getProductsRoute = createRoute({
@@ -303,17 +333,47 @@ app.openapi(createProductRoute, async (c) => {
     
     const db = createDb(c.env);
     const body = c.req.valid('json');
+    const userTenantId = user.tenantId;
     
     // Validate that user can only create products in their own tenant
-    if (body.tenantId && body.tenantId !== user.tenantId) {
+    if (body.tenantId && body.tenantId !== userTenantId) {
       return c.json({ error: 'Cannot create products for other tenants' }, 403);
+    }
+    
+    // Determine categoryId: use provided one or default to Main
+    let categoryId: string;
+    
+    if (body.categoryId) {
+      // Validate that the provided category exists and belongs to the same tenant/site
+      const category = await db.select()
+        .from(categories)
+        .where(and(
+          eq(categories.id, body.categoryId),
+          eq(categories.tenantId, userTenantId),
+          eq(categories.siteId, body.siteId)
+        ))
+        .limit(1);
+      
+      if (category.length === 0) {
+        return c.json({ error: 'Category not found or does not belong to this tenant/site' }, 400);
+      }
+      
+      categoryId = body.categoryId;
+    } else {
+      // Default to Main category - get or create it
+      const mainCategory = await getOrCreateMainCategory(db, userTenantId, body.siteId);
+      if (!mainCategory) {
+        return c.json({ error: 'Failed to create Main category for site' }, 500);
+      }
+      categoryId = mainCategory.id;
     }
     
     const now = Math.floor(Date.now() / 1000);
     const newProduct = {
       id: crypto.randomUUID(),
-      tenantId: user.tenantId, // Use authenticated user's tenantId
+      tenantId: userTenantId,
       siteId: body.siteId,
+      categoryId: categoryId,
       slug: body.slug,
       title: body.title,
       description: body.description,
@@ -350,6 +410,7 @@ app.openapi(updateProductRoute, async (c) => {
     const db = createDb(c.env);
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
+    const userTenantId = user.tenantId;
     
     // Check if product exists and belongs to user's tenant
     const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
@@ -357,9 +418,30 @@ app.openapi(updateProductRoute, async (c) => {
       return c.json({ error: 'Product not found' }, 404);
     }
     
+    const product = existingProduct[0];
+    if (!product) {
+      return c.json({ error: 'Product not found' }, 404);
+    }
+    
     // Check if product belongs to user's tenant
-    if (existingProduct[0].tenantId !== user.tenantId) {
+    if (product.tenantId !== userTenantId) {
       return c.json({ error: 'Access denied to this product' }, 403);
+    }
+    
+    // If categoryId is being updated, validate it
+    if (body.categoryId !== undefined) {
+      const category = await db.select()
+        .from(categories)
+        .where(and(
+          eq(categories.id, body.categoryId),
+          eq(categories.tenantId, userTenantId),
+          eq(categories.siteId, product.siteId)
+        ))
+        .limit(1);
+      
+      if (category.length === 0) {
+        return c.json({ error: 'Category not found or does not belong to this tenant/site' }, 400);
+      }
     }
     
     // Update product with timestamp
@@ -374,6 +456,10 @@ app.openapi(updateProductRoute, async (c) => {
     
     // Return updated product
     const updatedProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    
+    if (updatedProduct.length === 0 || !updatedProduct[0]) {
+      return c.json({ error: 'Product not found after update' }, 404);
+    }
     
     return c.json({ product: updatedProduct[0] });
   } catch (error) {
@@ -403,7 +489,7 @@ app.openapi(deleteProductRoute, async (c) => {
     
     // Check if product exists and belongs to user's tenant
     const existingProduct = await db.select().from(products).where(eq(products.id, id)).limit(1);
-    if (existingProduct.length === 0) {
+    if (existingProduct.length === 0 || !existingProduct[0]) {
       return c.json({ error: 'Product not found' }, 404);
     }
     

@@ -367,11 +367,9 @@ Content-Type: application/json
 #### 1. Get All Products
 ```http
 GET /api/products?tenantId={tenantId}&limit={limit}&offset={offset}
-Authorization: Bearer <access_token>
 ```
 
-**Authentication**: Required
-**Authorization**: User must belong to the requested tenant
+**Authentication**: Not required (Public endpoint)
 
 **Parameters:**
 - `tenantId` (query, required): Tenant UUID
@@ -386,6 +384,7 @@ Authorization: Bearer <access_token>
       "id": "product-uuid",
       "tenantId": "tenant-uuid",
       "siteId": "site-uuid",
+      "categoryId": "category-uuid",
       "slug": "product-slug",
       "title": "Product Name",
       "description": "Product description",
@@ -397,13 +396,14 @@ Authorization: Bearer <access_token>
 }
 ```
 
+**Note**: All products include a `categoryId` field. Each product must have exactly one category.
+
 #### 2. Get Single Product
 ```http
 GET /api/products/{id}
-Authorization: Bearer <access_token>
 ```
 
-**Authentication**: Required
+**Authentication**: Not required (Public endpoint)
 
 **Parameters:**
 - `id` (path): Product UUID
@@ -415,6 +415,7 @@ Authorization: Bearer <access_token>
     "id": "product-uuid",
     "tenantId": "tenant-uuid",
     "siteId": "site-uuid",
+    "categoryId": "category-uuid",
     "slug": "product-slug",
     "title": "Product Name",
     "description": "Product description",
@@ -424,6 +425,8 @@ Authorization: Bearer <access_token>
   }
 }
 ```
+
+**Note**: Every product includes a `categoryId` field indicating its category.
 
 #### 3. Create Product
 ```http
@@ -437,14 +440,24 @@ Content-Type: application/json
 **Request Body:**
 ```json
 {
-  "tenantId": "tenant-uuid",
   "siteId": "site-uuid",
   "slug": "product-slug",
   "title": "Product Name",
   "description": "Product description",
-  "status": "draft"
+  "status": "draft",
+  "categoryId": "category-uuid"
 }
 ```
+
+**Field Descriptions:**
+- `siteId` (required): Site UUID where the product belongs
+- `slug` (required): Unique product slug within the site
+- `title` (required): Product title
+- `description` (optional): Product description
+- `status` (optional): Product status - `draft`, `active`, or `archived` (defaults to `draft`)
+- `categoryId` (optional): Category UUID. If not provided, product will be assigned to the "Main" category (auto-created if it doesn't exist)
+
+**Important**: Every product must have exactly one category. If `categoryId` is omitted, the product will automatically be assigned to the site's "Main" category.
 
 **Response (201):**
 ```json
@@ -453,6 +466,7 @@ Content-Type: application/json
     "id": "generated-uuid",
     "tenantId": "tenant-uuid",
     "siteId": "site-uuid",
+    "categoryId": "category-uuid",
     "slug": "product-slug",
     "title": "Product Name",
     "description": "Product description",
@@ -475,12 +489,20 @@ Content-Type: application/json
 **Request Body:**
 ```json
 {
+  "categoryId": "new-category-uuid",
   "slug": "updated-slug",
   "title": "Updated Product Name",
   "description": "Updated description",
   "status": "active"
 }
 ```
+
+**Field Descriptions:**
+- `categoryId` (optional): Category UUID. If provided, the product's category will be changed to this category. The category must belong to the same tenant and site.
+- `slug` (optional): Updated product slug
+- `title` (optional): Updated product title
+- `description` (optional): Updated product description
+- `status` (optional): Updated product status
 
 **Response (200):**
 ```json
@@ -489,6 +511,7 @@ Content-Type: application/json
     "id": "product-uuid",
     "tenantId": "tenant-uuid",
     "siteId": "site-uuid",
+    "categoryId": "new-category-uuid",
     "slug": "updated-slug",
     "title": "Updated Product Name",
     "description": "Updated description",
@@ -516,15 +539,150 @@ Authorization: Bearer <access_token>
 
 ---
 
+### Sites Endpoints
+
+#### 1. Create Site
+```http
+POST /api/sites
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "slug": "my-store",
+  "title": "My Store",
+  "url": "https://mystore.com"
+}
+```
+
+**Field Descriptions:**
+- `slug` (required): Unique site slug within the tenant
+- `title` (optional): Site title
+- `url` (optional): Site URL
+
+**Important**: When a site is created, a default "Main" category is automatically created for that site. This ensures all products have a category to be assigned to.
+
+**Response (201):**
+```json
+{
+  "site": {
+    "id": "site-uuid",
+    "tenantId": "tenant-uuid",
+    "slug": "my-store",
+    "title": "My Store",
+    "url": "https://mystore.com",
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 2. List Sites
+```http
+GET /api/sites
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "sites": [
+    {
+      "id": "site-uuid",
+      "tenantId": "tenant-uuid",
+      "slug": "my-store",
+      "title": "My Store",
+      "url": "https://mystore.com",
+      "createdAt": 1705312200
+    }
+  ]
+}
+```
+
+#### 3. Get Single Site
+```http
+GET /api/sites/{id}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "site": {
+    "id": "site-uuid",
+    "tenantId": "tenant-uuid",
+    "slug": "my-store",
+    "title": "My Store",
+    "url": "https://mystore.com",
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 4. Update Site
+```http
+PUT /api/sites/{id}
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required (Owner role only)
+
+**Request Body:**
+```json
+{
+  "slug": "updated-slug",
+  "title": "Updated Store Title",
+  "url": "https://newurl.com"
+}
+```
+
+**Response (200):**
+```json
+{
+  "site": {
+    "id": "site-uuid",
+    "tenantId": "tenant-uuid",
+    "slug": "updated-slug",
+    "title": "Updated Store Title",
+    "url": "https://newurl.com",
+    "createdAt": 1705312200
+  }
+}
+```
+
+#### 5. Delete Site
+```http
+DELETE /api/sites/{id}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required (Owner role only)
+
+**Response (200):**
+```json
+{
+  "message": "Site deleted successfully"
+}
+```
+
+---
+
 ### Categories Endpoints
 
 #### 1. Get All Categories
 ```http
 GET /api/categories?siteId={siteId}&limit={limit}&offset={offset}
-Authorization: Bearer <access_token>
 ```
 
-**Authentication**: Required
+**Authentication**: Not required (Public endpoint)
 
 **Parameters:**
 - `siteId` (query, required): Site UUID
@@ -550,10 +708,9 @@ Authorization: Bearer <access_token>
 #### 2. Get Single Category
 ```http
 GET /api/categories/{id}
-Authorization: Bearer <access_token>
 ```
 
-**Authentication**: Required
+**Authentication**: Not required (Public endpoint)
 
 **Response (200):**
 ```json
@@ -848,6 +1005,58 @@ Authorization: Bearer <access_token>
 
 ---
 
+## Product Categories System
+
+### Category Requirements
+- **Every product must have exactly one category** - This is enforced at the database level
+- Products cannot exist without a category
+- Category assignment is required for proper product organization
+
+### Default Behavior
+
+#### Site Creation
+When you create a new site, a default **"Main"** category is automatically created for that site:
+- **Slug**: `"main"`
+- **Name**: `"Main"`
+- This ensures every site has at least one category available for products
+
+#### Product Creation
+When creating a product:
+- **If `categoryId` is provided**: Product is assigned to the specified category
+- **If `categoryId` is omitted**: Product is automatically assigned to the site's "Main" category
+- **If "Main" category doesn't exist**: It will be auto-created before assigning the product
+
+#### Category Changes
+- Products can be moved between categories using the `PUT /api/products/{id}` endpoint
+- Simply provide a new `categoryId` in the update request
+- The old category assignment is replaced with the new one
+
+### Example Workflow
+
+```bash
+# 1. Create a site (automatically creates "Main" category)
+POST /api/sites
+→ Site created, "Main" category auto-created
+
+# 2. Create a product without categoryId (assigned to Main)
+POST /api/products { "siteId": "...", "slug": "product-1", "title": "Product 1" }
+→ Product created with categoryId pointing to "Main" category
+
+# 3. Create another category
+POST /api/categories { "siteId": "...", "slug": "electronics", "name": "Electronics" }
+→ New category created
+
+# 4. Create product with specific category
+POST /api/products { "siteId": "...", "categoryId": "electronics-id", "slug": "product-2", "title": "Product 2" }
+→ Product created in "Electronics" category
+
+# 5. Move product to different category
+PUT /api/products/{id} { "categoryId": "electronics-id" }
+→ Product moved from "Main" to "Electronics"
+```
+
+---
+
 ## Testing Your API
 
 ### Using curl
@@ -878,21 +1087,30 @@ curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
 
 #### Test Products
 ```bash
-# Get products (requires authentication)
-curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  "http://localhost:8787/api/products?tenantId=YOUR_TENANT_ID"
+# Get products (public endpoint - no authentication required)
+curl "http://localhost:8787/api/products?tenantId=YOUR_TENANT_ID"
 
 # Create a product
+# Note: categoryId is optional - defaults to "Main" category if omitted
 curl -X POST http://localhost:8787/api/products \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "tenantId": "YOUR_TENANT_ID",
     "siteId": "YOUR_SITE_ID",
     "slug": "test-product",
     "title": "Test Product",
     "description": "A test product",
-    "status": "draft"
+    "status": "draft",
+    "categoryId": "YOUR_CATEGORY_ID"
+  }'
+
+# Create a site (automatically creates "Main" category)
+curl -X POST http://localhost:8787/api/sites \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "slug": "my-store",
+    "title": "My Store"
   }'
 ```
 

@@ -18,6 +18,7 @@ This project uses Drizzle ORM with Cloudflare D1 (SQLite) for a production-ready
 
 ### **Layer B — Sites (Store Management)**
 - **sites**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `slug (text, not null)`, `title (text)`, `url (text)`, `created_at (unixepoch, default now)`, `UNIQUE(tenant_id, slug)`
+  - **Auto-Creation**: When a site is created, a default "Main" category (slug: "main", name: "Main") is automatically created for that site. This ensures products always have a default category available.
 - **site_settings**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade, unique)`, `site_title (text)`, `logo_url (text)`, `theme (text)`, `config (jsonb, default {})`
 - **domains**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `hostname (text, not null)`, `is_primary (boolean, default false)`, `UNIQUE(site_id, hostname)`
 
@@ -25,8 +26,11 @@ This project uses Drizzle ORM with Cloudflare D1 (SQLite) for a production-ready
 
 ### **Layer C — Catalog (E-commerce Data)**
 - **categories**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `slug (text, not null)`, `name (text, not null)`, `parent_id (uuid, fk categories.id, nullable)`, `UNIQUE(tenant_id, site_id, slug)`
-- **products**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `slug (text, not null)`, `title (text, not null)`, `description (text)`, `status (draft|active|archived)`, `created_at (unixepoch, default now)`, `updated_at (unixepoch, default now)`, `deleted_at (unixepoch, nullable)`, `UNIQUE(tenant_id, site_id, slug)`
+  - **Default Category**: Each site automatically gets a "Main" category (slug: "main") when the site is created. This serves as the default category for products.
+- **products**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `category_id (fk categories.id, restrict, not null)`, `slug (text, not null)`, `title (text, not null)`, `description (text)`, `status (draft|active|archived)`, `created_at (unixepoch, default now)`, `updated_at (unixepoch, default now)`, `deleted_at (unixepoch, nullable)`, `UNIQUE(tenant_id, site_id, slug)`
+  - **Note**: Each product must have exactly one category. Products default to "Main" category if not specified. The `category_id` is required and enforces referential integrity.
 - **product_categories**: `PRIMARY KEY(product_id, category_id)`, `product_id (fk products.id, cascade)`, `category_id (fk categories.id, cascade)`
+  - **Note**: This junction table exists for backwards compatibility but is deprecated. Products now use a direct `category_id` foreign key.
 - **product_images**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `product_id (fk products.id, cascade)`, `url (text, not null)`, `alt (text)`, `position (int, default 0)`
 - **product_variants**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `product_id (fk products.id, cascade)`, `sku (text, not null)`, `price_amount_cents (int, not null)`, `currency_code (char(3) as text, default 'USD')`, `attributes (jsonb, default {})`, `UNIQUE(tenant_id, site_id, sku)`
 - **inventory**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `variant_id (fk product_variants.id, cascade)`, `quantity (int, >=0)`, `safety_stock (int, default 0, >=0)`, `UNIQUE(tenant_id, site_id, variant_id)`

@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import { createDb } from '../lib/database/db';
-import { sites } from '../db/schema';
+import { sites, categories } from '../db/schema';
 import { eq, and } from 'drizzle-orm';
 import { authMiddleware, enforceTenantIsolation } from '../auth/middleware/auth';
 
@@ -308,7 +308,34 @@ app.openapi(createSiteRoute, async (c) => {
       createdAt: Math.floor(Date.now() / 1000)
     };
     
+    // Insert the site first
     await db.insert(sites).values(newSite);
+    
+    // Create default "Main" category for the site
+    // Note: We use sequential inserts instead of transactions because 
+    // Cloudflare D1 local mode doesn't support SQL transactions via Drizzle
+    const defaultCategory = {
+      id: crypto.randomUUID(),
+      tenantId: userTenantId,
+      siteId: newSite.id,
+      slug: 'main',
+      name: 'Main',
+      parentId: null,
+    };
+    
+    try {
+      await db.insert(categories).values(defaultCategory);
+    } catch (categoryError) {
+      // If category creation fails, attempt to clean up the site
+      // This is best-effort; if cleanup fails, the site will exist without Main category
+      // which will be auto-created on first product creation
+      try {
+        await db.delete(sites).where(eq(sites.id, newSite.id));
+      } catch (cleanupError) {
+        console.error('Failed to cleanup site after category creation failure:', cleanupError);
+      }
+      throw categoryError; // Re-throw the original error
+    }
     
     // Convert null to undefined for the response
     const responseSite = {

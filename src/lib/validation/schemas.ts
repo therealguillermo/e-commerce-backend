@@ -5,6 +5,7 @@ export const ProductSchema = z.object({
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
   siteId: z.string().uuid(),
+  categoryId: z.string().uuid(),
   slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
   description: z.string().optional(),
@@ -17,6 +18,7 @@ export const ProductSchema = z.object({
 export const CreateProductSchema = z.object({
   tenantId: z.string().uuid('Invalid tenant ID format').optional(), // Optional since we set it from authenticated user
   siteId: z.string().uuid('Invalid site ID format'),
+  categoryId: z.string().uuid('Invalid category ID format').optional(), // Optional - defaults to Main category
   slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
   description: z.string().optional(),
@@ -24,6 +26,7 @@ export const CreateProductSchema = z.object({
 });
 
 export const UpdateProductSchema = z.object({
+  categoryId: z.string().uuid('Invalid category ID format').optional(),
   slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long').optional(),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long').optional(),
   description: z.string().optional(),

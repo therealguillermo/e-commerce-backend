@@ -16,6 +16,12 @@ A production-ready, multi-tenant e-commerce API built with **Hono + D1 + Cloudfl
 - **🏪 Store Isolation**: Each tenant operates their own independent store
 - **🔒 Data Ownership**: Users can only modify data they own
 
+### **Category Management**
+- **📁 Auto-Creation**: Every new site automatically gets a "Main" category
+- **🎯 Required Categories**: Every product must have exactly one category (enforced at database level)
+- **🔄 Smart Defaults**: Products automatically default to "Main" category if not specified
+- **✨ Flexible Assignment**: Products can be easily moved between categories
+
 ### **Technical Features**
 - **🏗️ Hono Framework**: Fast, lightweight web framework with OpenAPI
 - **📚 Auto-Generated Docs**: Swagger UI with interactive API exploration
@@ -280,13 +286,16 @@ npm run test:ui
 curl "http://localhost:8787/api/products?tenantId=tenant-1"
 
 # Create a new product (with validation)
+# categoryId is optional - defaults to "Main" category if omitted
 curl -X POST http://localhost:8787/api/products \
+  -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{
-    "tenantId": "tenant-1",
+    "siteId": "site-uuid",
+    "slug": "sample-product",
     "title": "Sample Product",
-    "priceCents": 1999,
-    "published": true
+    "description": "Product description",
+    "categoryId": "category-uuid"
   }'
 ```
 
@@ -303,10 +312,12 @@ curl -X POST http://localhost:8787/api/products \
 | Table | Purpose | Key Fields |
 |-------|---------|------------|
 | `categories` | Product categories | `id`, `tenantId`, `siteId`, `slug`, `name`, `parentId` |
-| `products` | Product catalog | `id`, `tenantId`, `siteId`, `slug`, `title`, `description`, `status` |
+| `products` | Product catalog | `id`, `tenantId`, `siteId`, `categoryId` (required), `slug`, `title`, `description`, `status` |
 | `product_images` | Product images | `id`, `tenantId`, `siteId`, `productId`, `url`, `alt` |
 | `product_variants` | Product variants | `id`, `tenantId`, `siteId`, `productId`, `sku`, `priceAmountCents` |
 | `inventory` | Stock management | `id`, `tenantId`, `siteId`, `variantId`, `quantity`, `safetyStock` |
+
+**Important**: Every product must have exactly one category. Products automatically default to the "Main" category if no category is specified during creation.
 
 ### **Security Features**
 - **Tenant Isolation**: All tables include `tenantId` for data separation

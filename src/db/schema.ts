@@ -99,6 +99,7 @@ export const products = sqliteTable(
     id: text("id").primaryKey(), // uuid
     tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
     siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    categoryId: text("category_id").notNull().references(() => categories.id, { onDelete: "restrict" }),
     slug: text("slug").notNull(),
     title: text("title").notNull(),
     description: text("description"),
