@@ -10,6 +10,7 @@ export const ProductSchema = z.object({
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
   description: z.string().optional(),
   status: z.enum(['draft', 'active', 'archived']).default('draft'),
+  mainImageId: z.string().uuid().nullable().optional(),
   createdAt: z.number().int().positive(),
   updatedAt: z.number().int().positive(),
   deletedAt: z.number().int().positive().optional(),
@@ -23,6 +24,7 @@ export const CreateProductSchema = z.object({
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
   description: z.string().optional(),
   status: z.enum(['draft', 'active', 'archived']).default('draft'),
+  mainImageId: z.string().uuid('Invalid image ID format').nullable().optional(),
 });
 
 export const UpdateProductSchema = z.object({
@@ -31,6 +33,7 @@ export const UpdateProductSchema = z.object({
   title: z.string().min(1, 'Title is required').max(255, 'Title too long').optional(),
   description: z.string().optional(),
   status: z.enum(['draft', 'active', 'archived']).optional(),
+  mainImageId: z.string().uuid('Invalid image ID format').nullable().optional(),
 });
 
 // Tenant schemas

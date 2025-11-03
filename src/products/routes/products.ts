@@ -1,8 +1,9 @@
 import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import { createDb } from '../../lib/database/db';
-import { products, categories } from '../../db/schema';
+import { products, categories, images, productImages } from '../../db/schema';
 import { eq, and } from 'drizzle-orm';
+import { cleanupImageIfUnused } from '../../lib/images/image-cleanup';
 import { 
   CreateProductSchema, 
   UpdateProductSchema, 
@@ -395,6 +396,24 @@ app.openapi(createProductRoute, async (c) => {
       categoryId = mainCategory.id;
     }
     
+    // Validate mainImageId if provided
+    let mainImageId: string | null = null;
+    if (body.mainImageId !== undefined && body.mainImageId !== null) {
+      const image = await db.select()
+        .from(images)
+        .where(and(
+          eq(images.id, body.mainImageId),
+          eq(images.tenantId, userTenantId),
+          eq(images.siteId, body.siteId)
+        ))
+        .limit(1);
+      
+      if (image.length === 0) {
+        return c.json({ error: 'Image not found or does not belong to this tenant/site' }, 400);
+      }
+      mainImageId = body.mainImageId;
+    }
+    
     const now = Math.floor(Date.now() / 1000);
     const newProduct = {
       id: crypto.randomUUID(),
@@ -405,6 +424,7 @@ app.openapi(createProductRoute, async (c) => {
       title: body.title,
       description: body.description,
       status: body.status ?? 'draft',
+      mainImageId: mainImageId,
       createdAt: now,
       updatedAt: now,
     };
@@ -471,6 +491,33 @@ app.openapi(updateProductRoute, async (c) => {
       }
     }
     
+    // If mainImageId is being updated, validate it and cleanup old image if needed
+    if (body.mainImageId !== undefined) {
+      // Get the old mainImageId before updating
+      const oldMainImageId = product.mainImageId;
+      
+      if (body.mainImageId !== null) {
+        const image = await db.select()
+          .from(images)
+          .where(and(
+            eq(images.id, body.mainImageId),
+            eq(images.tenantId, userTenantId),
+            eq(images.siteId, product.siteId)
+          ))
+          .limit(1);
+        
+        if (image.length === 0) {
+          return c.json({ error: 'Image not found or does not belong to this tenant/site' }, 400);
+        }
+      }
+      
+      // If the mainImageId is being changed or removed, cleanup the old image
+      // (only if it's different from the new one and not null)
+      if (oldMainImageId && oldMainImageId !== body.mainImageId) {
+        await cleanupImageIfUnused(db, c.env, oldMainImageId);
+      }
+    }
+    
     // Update product with timestamp
     const updateData = {
       ...body,
@@ -525,8 +572,51 @@ app.openapi(deleteProductRoute, async (c) => {
       return c.json({ error: 'Access denied to this product' }, 403);
     }
     
-    // Delete product
+    // Get image IDs BEFORE deleting the product (so we can clean them up after)
+    const product = existingProduct[0];
+    const mainImageId = product.mainImageId;
+    
+    // Get all product_images entries for this product (before cascade delete removes them)
+    const productImageEntries = await db
+      .select({ imageId: productImages.imageId })
+      .from(productImages)
+      .where(eq(productImages.productId, id));
+    
+    // Collect all unique image IDs to clean up later
+    const imageIdsToCheck = new Set<string>();
+    if (mainImageId) {
+      imageIdsToCheck.add(mainImageId);
+      console.log(`[Product Delete] Found mainImageId: ${mainImageId}`);
+    }
+    productImageEntries.forEach((entry) => {
+      if (entry.imageId) {
+        imageIdsToCheck.add(entry.imageId);
+        console.log(`[Product Delete] Found product_images entry: ${entry.imageId}`);
+      }
+    });
+    
+    console.log(`[Product Delete] Will check ${imageIdsToCheck.size} image(s) for cleanup after product deletion`);
+    
+    // Delete product FIRST (this removes the references via cascade delete)
     await db.delete(products).where(eq(products.id, id));
+    console.log(`[Product Delete] Product ${id} deleted from database`);
+    
+    // NOW clean up images (they're no longer referenced by this product)
+    // This will only delete if they're not referenced by other products/sites
+    const cleanupResults = await Promise.all(
+      Array.from(imageIdsToCheck).map(async (imageId) => {
+        const deleted = await cleanupImageIfUnused(db, c.env, imageId);
+        if (deleted) {
+          console.log(`[Product Delete] Successfully cleaned up image: ${imageId}`);
+        } else {
+          console.log(`[Product Delete] Image ${imageId} still referenced elsewhere, keeping it`);
+        }
+        return deleted;
+      })
+    );
+    
+    const deletedCount = cleanupResults.filter(Boolean).length;
+    console.log(`[Product Delete] Cleanup complete: ${deletedCount}/${imageIdsToCheck.size} images deleted`);
     
     return c.json({ message: 'Product deleted successfully' });
   } catch (error) {
