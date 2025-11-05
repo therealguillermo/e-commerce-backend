@@ -15,6 +15,34 @@
       "when": 1760514200000,
       "tag": "0001_add_image_references",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1760514300000,
+      "tag": "0002_add_product_category_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1760514400000,
+      "tag": "0003_add_orders_and_order_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1760514500000,
+      "tag": "0004_remove_variants_simplify_to_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1760514600000,
+      "tag": "0005_fix_payment_status_unpaid",
+      "breakpoints": true
     }
   ]
 }

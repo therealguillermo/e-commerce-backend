@@ -105,6 +105,10 @@ export const products = sqliteTable(
     description: text("description"),
     status: text("status").notNull(), // draft|active|archived
     mainImageId: text("main_image_id").references(() => images.id, { onDelete: "set null" }),
+    // Price fields - stored directly on product
+    priceAmountCents: integer("price_amount_cents").notNull(), // Price in cents
+    currencyCode: text("currency_code").default("USD").notNull(), // Currency code (ISO 4217)
+    sku: text("sku").notNull(), // SKU for the product
     createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
     updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
     deletedAt: integer("deleted_at"),
@@ -113,9 +117,20 @@ export const products = sqliteTable(
     productsTenantSiteSlugUnique: uniqueIndex(
       "products_tenant_site_slug_unique"
     ).on(t.tenantId, t.siteId, t.slug),
+    productsTenantSiteSkuUnique: uniqueIndex(
+      "products_tenant_site_sku_unique"
+    ).on(t.tenantId, t.siteId, t.sku),
     productsStatusCheck: check(
       "products_status_check",
       sql`("status" IN ('draft','active','archived'))`
+    ),
+    productsPriceNonnegative: check(
+      "products_price_nonnegative",
+      sql`"price_amount_cents" >= 0`
+    ),
+    productsCurrencyCodeCheck: check(
+      "products_currency_code_check",
+      sql`("currency_code" = 'USD' OR length("currency_code") = 3)`
     ),
   })
 );
@@ -202,14 +217,14 @@ export const inventory = sqliteTable(
     id: text("id").primaryKey(), // uuid
     tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
     siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
-    variantId: text("variant_id").notNull().references(() => productVariants.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
     quantity: integer("quantity").notNull(),
     safetyStock: integer("safety_stock").default(0).notNull(),
   },
   (t) => ({
-    inventoryTenantSiteVariantUnique: uniqueIndex(
-      "inventory_tenant_site_variant_unique"
-    ).on(t.tenantId, t.siteId, t.variantId),
+    inventoryTenantSiteProductUnique: uniqueIndex(
+      "inventory_tenant_site_product_unique"
+    ).on(t.tenantId, t.siteId, t.productId),
     inventoryQuantityNonnegative: check(
       "inventory_quantity_nonnegative",
       sql`"quantity" >= 0`
@@ -217,6 +232,107 @@ export const inventory = sqliteTable(
     inventorySafetyNonnegative: check(
       "inventory_safety_nonnegative",
       sql`"safety_stock" >= 0`
+    ),
+  })
+);
+
+// Layer E — Orders & Payments
+export const orders = sqliteTable(
+  "orders",
+  {
+    id: text("id").primaryKey(), // uuid
+    tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }), // nullable for guest orders
+    orderNumber: text("order_number").notNull(), // Human-readable: "ORD-2024-0001"
+    status: text("status").notNull(), // 'pending'|'processing'|'shipped'|'delivered'|'cancelled'|'refunded'
+    currencyCode: text("currency_code").default("USD").notNull(),
+    subtotalCents: integer("subtotal_cents").notNull(), // Sum of all items
+    taxCents: integer("tax_cents").default(0).notNull(), // Tax amount
+    shippingCents: integer("shipping_cents").default(0).notNull(), // Shipping cost
+    discountCents: integer("discount_cents").default(0).notNull(), // Discount amount
+    totalCents: integer("total_cents").notNull(), // Final total
+    customerEmail: text("customer_email").notNull(), // Customer email
+    customerName: text("customer_name").notNull(), // Customer full name
+    shippingAddress: text("shipping_address", { mode: "json" }).$type<Record<string, unknown>>().notNull(), // JSON: address object
+    billingAddress: text("billing_address", { mode: "json" }).$type<Record<string, unknown>>().notNull(), // JSON: address object
+    notes: text("notes"), // Optional order notes
+    stripePaymentIntentId: text("stripe_payment_intent_id"), // Stripe PaymentIntent ID
+    paymentStatus: text("payment_status"), // 'pending'|'succeeded'|'failed'|'refunded'
+    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
+    updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
+    cancelledAt: integer("cancelled_at"), // When order was cancelled
+  },
+  (t) => ({
+    ordersStatusCheck: check(
+      "orders_status_check",
+      sql`("status" IN ('pending', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'))`
+    ),
+    ordersPaymentStatusCheck: check(
+      "orders_payment_status_check",
+      sql`("payment_status" IS NULL OR "payment_status" IN ('unpaid', 'pending', 'succeeded', 'failed', 'refunded'))`
+    ),
+    ordersCurrencyCodeCheck: check(
+      "orders_currency_code_check",
+      sql`("currency_code" = 'USD' OR length("currency_code") = 3)`
+    ),
+    ordersSubtotalNonnegative: check(
+      "orders_subtotal_nonnegative",
+      sql`"subtotal_cents" >= 0`
+    ),
+    ordersTaxNonnegative: check(
+      "orders_tax_nonnegative",
+      sql`"tax_cents" >= 0`
+    ),
+    ordersShippingNonnegative: check(
+      "orders_shipping_nonnegative",
+      sql`"shipping_cents" >= 0`
+    ),
+    ordersDiscountNonnegative: check(
+      "orders_discount_nonnegative",
+      sql`"discount_cents" >= 0`
+    ),
+    ordersTotalNonnegative: check(
+      "orders_total_nonnegative",
+      sql`"total_cents" >= 0`
+    ),
+    ordersTotalCalculation: check(
+      "orders_total_calculation",
+      sql`"total_cents" = "subtotal_cents" + "tax_cents" + "shipping_cents" - "discount_cents"`
+    ),
+    // Order numbers are unique per tenant
+    ordersTenantOrderNumberUnique: uniqueIndex("orders_tenant_order_number_unique").on(t.tenantId, t.orderNumber),
+  })
+);
+
+export const orderItems = sqliteTable(
+  "order_items",
+  {
+    id: text("id").primaryKey(), // uuid
+    orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
+    quantity: integer("quantity").notNull(), // Quantity ordered
+    unitPriceCents: integer("unit_price_cents").notNull(), // Price per unit (locked at order time)
+    totalPriceCents: integer("total_price_cents").notNull(), // Total for this line item
+    productTitle: text("product_title").notNull(), // Snapshot of product title
+    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
+  },
+  (t) => ({
+    orderItemsQuantityCheck: check(
+      "order_items_quantity_check",
+      sql`"quantity" > 0`
+    ),
+    orderItemsUnitPriceNonnegative: check(
+      "order_items_unit_price_nonnegative",
+      sql`"unit_price_cents" >= 0`
+    ),
+    orderItemsTotalPriceNonnegative: check(
+      "order_items_total_price_nonnegative",
+      sql`"total_price_cents" >= 0`
+    ),
+    orderItemsTotalCalculation: check(
+      "order_items_total_calculation",
+      sql`"total_price_cents" = "quantity" * "unit_price_cents"`
     ),
   })
 );

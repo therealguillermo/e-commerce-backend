@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import { createDb } from '../../lib/database/db';
-import { products, categories, images, productImages } from '../../db/schema';
+import { products, categories, images, productImages, inventory } from '../../db/schema';
 import { eq, and } from 'drizzle-orm';
 import { cleanupImageIfUnused } from '../../lib/images/image-cleanup';
 import { 
@@ -429,9 +429,35 @@ app.openapi(createProductRoute, async (c) => {
       updatedAt: now,
     };
     
-    await db.insert(products).values(newProduct);
+    // Create product with price
+    const productToInsert = {
+      ...newProduct,
+      priceAmountCents: body.priceAmountCents,
+      currencyCode: body.currencyCode || 'USD',
+      sku: body.sku,
+    };
     
-    return c.json({ product: newProduct }, 201);
+    await db.insert(products).values(productToInsert);
+    
+    // Create inventory record if initial quantity is provided
+    const initialQuantity = body.initialQuantity ?? 0;
+    if (initialQuantity > 0) {
+      const inventoryId = crypto.randomUUID();
+      await db.insert(inventory).values({
+        id: inventoryId,
+        tenantId: userTenantId,
+        siteId: body.siteId,
+        productId: newProduct.id,
+        quantity: initialQuantity,
+        safetyStock: 0,
+      });
+    }
+    
+    const createdProduct = {
+      ...productToInsert,
+    };
+    
+    return c.json({ product: createdProduct }, 201);
   } catch (error) {
     console.error('Error creating product:', error);
     if (error instanceof Error) {

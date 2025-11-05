@@ -11,6 +11,9 @@ export const ProductSchema = z.object({
   description: z.string().optional(),
   status: z.enum(['draft', 'active', 'archived']).default('draft'),
   mainImageId: z.string().uuid().nullable().optional(),
+  priceAmountCents: z.number().int().min(0),
+  currencyCode: z.string().length(3),
+  sku: z.string().min(1),
   createdAt: z.number().int().positive(),
   updatedAt: z.number().int().positive(),
   deletedAt: z.number().int().positive().optional(),
@@ -25,6 +28,10 @@ export const CreateProductSchema = z.object({
   description: z.string().optional(),
   status: z.enum(['draft', 'active', 'archived']).default('draft'),
   mainImageId: z.string().uuid('Invalid image ID format').nullable().optional(),
+  priceAmountCents: z.number().int().min(0, 'Price must be >= 0'), // Price in cents (required)
+  currencyCode: z.string().length(3).optional().default('USD'), // Currency code
+  sku: z.string().min(1, 'SKU is required'), // SKU (required)
+  initialQuantity: z.number().int().min(0).optional().default(0), // Initial inventory quantity
 });
 
 export const UpdateProductSchema = z.object({
@@ -34,6 +41,9 @@ export const UpdateProductSchema = z.object({
   description: z.string().optional(),
   status: z.enum(['draft', 'active', 'archived']).optional(),
   mainImageId: z.string().uuid('Invalid image ID format').nullable().optional(),
+  priceAmountCents: z.number().int().min(0).optional(),
+  currencyCode: z.string().length(3).optional(),
+  sku: z.string().min(1).optional(),
 });
 
 // Tenant schemas
@@ -236,3 +246,142 @@ export type ImagesResponse = z.infer<typeof ImagesResponseSchema>;
 export type UploadImageQuery = z.infer<typeof UploadImageQuerySchema>;
 export type GetImagesQuery = z.infer<typeof GetImagesQuerySchema>;
 export type RawImageParams = z.infer<typeof RawImageParamsSchema>;
+
+// Address schemas
+export const AddressSchema = z.object({
+  street: z.string().min(1, 'Street is required'),
+  street2: z.string().optional(),
+  city: z.string().min(1, 'City is required'),
+  state: z.string().min(1, 'State is required'),
+  zip: z.string().min(1, 'Zip code is required'),
+  country: z.string().min(2).max(3, 'Country code must be 2-3 characters (ISO code)'),
+});
+
+// Order item schemas (for request - NO prices)
+export const CreateOrderItemSchema = z.object({
+  productId: z.string().uuid('Invalid product ID format'),
+  quantity: z.number().int().positive('Quantity must be greater than 0'),
+  // NOTE: unitPriceCents is NOT included - backend fetches from database
+});
+
+// Order schemas
+export const OrderSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  siteId: z.string().uuid(),
+  userId: z.string().uuid().nullable(),
+  orderNumber: z.string(),
+  status: z.enum(['pending', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded']),
+  currencyCode: z.string().length(3),
+  subtotalCents: z.number().int().min(0),
+  taxCents: z.number().int().min(0),
+  shippingCents: z.number().int().min(0),
+  discountCents: z.number().int().min(0),
+  totalCents: z.number().int().min(0),
+  customerEmail: z.string().email(),
+  customerName: z.string().min(1),
+  shippingAddress: AddressSchema,
+  billingAddress: AddressSchema,
+  notes: z.string().nullable(),
+  stripePaymentIntentId: z.string().nullable(),
+  paymentStatus: z.enum(['unpaid', 'pending', 'succeeded', 'failed', 'refunded']).nullable(),
+  createdAt: z.number().int().positive(),
+  updatedAt: z.number().int().positive(),
+  cancelledAt: z.number().int().positive().nullable(),
+});
+
+export const CreateOrderSchema = z.object({
+  siteId: z.string().uuid('Invalid site ID format'),
+  items: z.array(CreateOrderItemSchema).min(1, 'At least one item is required'),
+  customerEmail: z.string().email('Invalid email format'),
+  customerName: z.string().min(1, 'Customer name is required'),
+  shippingAddress: AddressSchema,
+  billingAddress: AddressSchema,
+  taxCents: z.number().int().min(0).optional(),
+  shippingCents: z.number().int().min(0).optional(),
+  discountCents: z.number().int().min(0).optional(),
+  currencyCode: z.string().length(3).optional().default('USD'),
+  notes: z.string().optional(),
+  // NOTE: subtotalCents and totalCents are NOT in request - backend calculates
+});
+
+export const UpdateOrderStatusSchema = z.object({
+  status: z.enum(['pending', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded']),
+  notes: z.string().optional(),
+});
+
+export const CancelOrderSchema = z.object({
+  reason: z.string().optional(),
+});
+
+export const OrderItemSchema = z.object({
+  id: z.string().uuid(),
+  orderId: z.string().uuid(),
+  productId: z.string().uuid(),
+  quantity: z.number().int().positive(),
+  unitPriceCents: z.number().int().min(0),
+  totalPriceCents: z.number().int().min(0),
+  productTitle: z.string(),
+  createdAt: z.number().int().positive(),
+});
+
+// Order query schemas
+export const GetOrdersQuerySchema = z.object({
+  siteId: z.string().uuid('Invalid site ID format').optional(),
+  status: z.enum(['pending', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded']).optional(),
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+  offset: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+export const GetOrderParamsSchema = z.object({
+  id: z.string().uuid('Invalid order ID format'),
+});
+
+// Order response schemas
+export const OrderResponseSchema = z.object({
+  order: OrderSchema,
+});
+
+export const OrderWithItemsResponseSchema = z.object({
+  order: OrderSchema,
+  items: z.array(OrderItemSchema),
+});
+
+export const OrdersResponseSchema = z.object({
+  orders: z.array(OrderSchema),
+  total: z.number().int().min(0).optional(),
+  limit: z.number().int().min(0).optional(),
+  offset: z.number().int().min(0).optional(),
+});
+
+// Payment schemas
+export const ConfirmPaymentSchema = z.object({
+  paymentIntentId: z.string().min(1, 'Payment intent ID is required'),
+});
+
+export const PaymentIntentResponseSchema = z.object({
+  clientSecret: z.string(),
+  id: z.string(),
+});
+
+export const OrderWithPaymentResponseSchema = z.object({
+  order: OrderSchema,
+  paymentIntent: PaymentIntentResponseSchema.optional(),
+});
+
+// Type exports
+export type Address = z.infer<typeof AddressSchema>;
+export type CreateOrderItem = z.infer<typeof CreateOrderItemSchema>;
+export type Order = z.infer<typeof OrderSchema>;
+export type CreateOrder = z.infer<typeof CreateOrderSchema>;
+export type UpdateOrderStatus = z.infer<typeof UpdateOrderStatusSchema>;
+export type CancelOrder = z.infer<typeof CancelOrderSchema>;
+export type OrderItem = z.infer<typeof OrderItemSchema>;
+export type GetOrdersQuery = z.infer<typeof GetOrdersQuerySchema>;
+export type GetOrderParams = z.infer<typeof GetOrderParamsSchema>;
+export type OrderResponse = z.infer<typeof OrderResponseSchema>;
+export type OrderWithItemsResponse = z.infer<typeof OrderWithItemsResponseSchema>;
+export type OrdersResponse = z.infer<typeof OrdersResponseSchema>;
+export type ConfirmPayment = z.infer<typeof ConfirmPaymentSchema>;
+export type PaymentIntentResponse = z.infer<typeof PaymentIntentResponseSchema>;
+export type OrderWithPaymentResponse = z.infer<typeof OrderWithPaymentResponseSchema>;
