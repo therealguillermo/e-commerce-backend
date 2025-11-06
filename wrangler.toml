@@ -15,3 +15,15 @@ id = "local-tenant-kv"
 [[r2_buckets]]
 binding = "ASSETS"             # env.ASSETS
 bucket_name = "shop-assets"
+
+# Stripe Configuration (for local development)
+# Get your test keys from: https://dashboard.stripe.com/test/apikeys
+# 
+# IMPORTANT: Do NOT commit actual secret values to git!
+# For local development, add your keys here or use environment variables.
+# For production, use: wrangler secret put STRIPE_SECRET_KEY
+#
+# Copy wrangler.toml.example to wrangler.toml and add your keys locally.
+[vars]
+STRIPE_SECRET_KEY = "sk_test_51SO2ZsRaydmDBM01UizjHkvVtkvr32ZaisKuhgxTG183e0WG180p4l8VbBqoJtAEjHpNjt1WdiVLaVxanm6vGZxM00xnBliJwr"        # Your Stripe secret key (starts with sk_test_)
+STRIPE_WEBHOOK_SECRET = "whsec_485f7f0dab06bbcb4c55ed696027ee096940042b53796c304282f16b8a45ae0b"      # Your webhook signing secret (starts with whsec_)

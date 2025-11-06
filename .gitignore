@@ -123,6 +123,12 @@ build/
 .wrangler/
 wrangler.toml.bak
 
+# Environment variables and secrets
+# Note: wrangler.toml is tracked but should NOT contain actual secret values
+.env.production
+.env.local
+*.local
+
 # Database files
 *.db
 *.sqlite

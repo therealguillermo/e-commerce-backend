@@ -22,6 +22,14 @@ A production-ready, multi-tenant e-commerce API built with **Hono + D1 + Cloudfl
 - **🔄 Smart Defaults**: Products automatically default to "Main" category if not specified
 - **✨ Flexible Assignment**: Products can be easily moved between categories
 
+### **Orders & Payments**
+- **🛒 Frontend Cart**: Cart managed in browser localStorage (no backend cart tables)
+- **💰 Secure Pricing**: All prices calculated server-side from database to prevent manipulation
+- **💳 Stripe Integration**: Payment processing via Stripe PaymentIntents with direct fetch API
+- **📦 Order Management**: Complete order lifecycle (pending → processing → shipped → delivered)
+- **🔄 Inventory Tracking**: Automatic inventory updates on order creation and cancellation
+- **🔐 Price Locking**: Prices locked at order creation time in order_items table
+
 ### **Technical Features**
 - **🏗️ Hono Framework**: Fast, lightweight web framework with OpenAPI
 - **📚 Auto-Generated Docs**: Swagger UI with interactive API exploration
@@ -44,6 +52,7 @@ A production-ready, multi-tenant e-commerce API built with **Hono + D1 + Cloudfl
 | **ORM** | Drizzle ORM | Type-safe database operations |
 | **Storage** | Cloudflare R2 | Object storage for assets |
 | **Cache** | Cloudflare KV | Key-value store for tenant data |
+| **Payments** | Stripe | Payment processing via PaymentIntents |
 | **Language** | TypeScript | End-to-end type safety |
 | **Build** | esbuild | Fast bundling and compilation |
 | **Deployment** | Wrangler CLI | Cloudflare Workers deployment |
@@ -239,6 +248,25 @@ Once set up, your typical development workflow will be:
 | `GET` | `/api/images/{id}` | Get image | ✅ Yes |
 | `DELETE` | `/api/images/{id}` | Delete image | ✅ Yes |
 
+### **Orders API (Authenticated)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `POST` | `/api/orders` | Create new order (with optional Stripe PaymentIntent) | ✅ Yes |
+| `GET` | `/api/orders/{id}` | Get single order with items | ✅ Yes |
+| `GET` | `/api/orders` | List orders (filtered by tenant/site) | ✅ Yes |
+| `PUT` | `/api/orders/{id}/status` | Update order status (admin/owner only) | ✅ Yes |
+| `POST` | `/api/orders/{id}/cancel` | Cancel order and restore inventory | ✅ Yes |
+
+### **Payments API (Authenticated)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `POST` | `/api/orders/{id}/payments/confirm` | Confirm payment with Stripe | ✅ Yes |
+
+### **Webhooks**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `POST` | `/api/webhooks/stripe` | Stripe webhook handler | ❌ No (signed) |
+
 ### **Documentation & Testing**
 | Method | Endpoint | Description | Auth Required |
 |--------|----------|-------------|---------------|
@@ -312,10 +340,15 @@ curl -X POST http://localhost:8787/api/products \
 | Table | Purpose | Key Fields |
 |-------|---------|------------|
 | `categories` | Product categories | `id`, `tenantId`, `siteId`, `slug`, `name`, `parentId` |
-| `products` | Product catalog | `id`, `tenantId`, `siteId`, `categoryId` (required), `slug`, `title`, `description`, `status` |
+| `products` | Product catalog | `id`, `tenantId`, `siteId`, `categoryId` (required), `slug`, `title`, `description`, `status`, `priceAmountCents`, `currencyCode`, `sku` |
 | `product_images` | Product images | `id`, `tenantId`, `siteId`, `productId`, `url`, `alt` |
-| `product_variants` | Product variants | `id`, `tenantId`, `siteId`, `productId`, `sku`, `priceAmountCents` |
-| `inventory` | Stock management | `id`, `tenantId`, `siteId`, `variantId`, `quantity`, `safetyStock` |
+| `inventory` | Stock management | `id`, `tenantId`, `siteId`, `productId`, `quantity`, `safetyStock` |
+
+### **Orders & Payments Layer**
+| Table | Purpose | Key Fields |
+|-------|---------|------------|
+| `orders` | Order records | `id`, `tenantId`, `siteId`, `userId`, `orderNumber`, `status`, `paymentStatus`, `stripePaymentIntentId`, `totalCents`, `customerEmail` |
+| `order_items` | Order line items | `id`, `orderId`, `productId`, `quantity`, `unitPriceCents`, `totalPriceCents`, `productTitle` |
 
 **Important**: Every product must have exactly one category. Products automatically default to the "Main" category if no category is specified during creation.
 
@@ -387,9 +420,20 @@ The following Cloudflare bindings are configured in `wrangler.toml`:
 
 | Binding | Type | Purpose | Usage |
 |---------|------|---------|-------|
-| `DB` | D1 Database | Main application data | Structured data (tenants, products) |
+| `DB` | D1 Database | Main application data | Structured data (tenants, products, orders) |
 | `TENANT_KV` | KV Namespace | Tenant-specific data | Caching, session data |
 | `ASSETS` | R2 Bucket | File storage | Product images, static assets |
+
+### Stripe Configuration
+For payment processing, configure Stripe API keys in `wrangler.toml`:
+
+```toml
+[vars]
+STRIPE_SECRET_KEY = "sk_test_..."        # Stripe secret key
+STRIPE_WEBHOOK_SECRET = "whsec_..."      # Webhook signing secret
+```
+
+**Note**: Orders can be created without Stripe configured (they'll have `paymentStatus: 'unpaid'`). Stripe integration is optional and used for payment processing.
 
 ### Local Development
 - All bindings are automatically configured for local development
@@ -410,9 +454,21 @@ shop-edge/
 │   ├── db/
 │   │   └── schema.ts          # Database schema definitions
 │   ├── lib/
-│   │   └── db.ts              # Database connection utilities
-│   ├── routes/
-│   │   └── products.ts        # Product API routes
+│   │   ├── database/          # Database connection utilities
+│   │   ├── validation/        # Zod schemas for validation
+│   │   └── images/            # Image handling utilities
+│   ├── orders/                # Order management
+│   │   ├── routes/            # Order API routes
+│   │   └── helpers/           # Order processing helpers
+│   ├── payments/              # Payment processing
+│   │   ├── routes/            # Payment API routes
+│   │   └── services/          # Stripe service wrapper
+│   ├── products/              # Product management
+│   ├── categories/            # Category management
+│   ├── sites/                 # Site management
+│   ├── tenants/               # Tenant management
+│   ├── auth/                  # Authentication & authorization
+│   └── images/                # Image upload/management
 │   └── index.ts               # Main application entry point
 ├── drizzle/                   # Database migrations
 ├── dist/                      # Build output (generated)

@@ -218,8 +218,23 @@ app.openapi(createOrderRoute, async (c) => {
     // Try to create Stripe PaymentIntent if Stripe is configured (optional)
     let paymentIntent = null;
     try {
+      console.log('[STRIPE] Checking for STRIPE_SECRET_KEY...');
+      console.log('[STRIPE] Has STRIPE_SECRET_KEY:', !!c.env.STRIPE_SECRET_KEY);
+      console.log('[STRIPE] Key prefix:', c.env.STRIPE_SECRET_KEY?.substring(0, 15) || 'N/A');
+      
       if (c.env.STRIPE_SECRET_KEY) {
+        console.log('[STRIPE] Initializing Stripe service...');
+        // For Cloudflare Workers, createFetchHttpClient() will use global fetch automatically
+        // No need to pass fetch explicitly
         const stripeService = getStripeService(c.env);
+        console.log('[STRIPE] Stripe service initialized successfully');
+        
+        console.log('[STRIPE] Creating PaymentIntent with params:', {
+          amount: totals.totalCents,
+          currency: currencyCode,
+          metadata: { orderId, orderNumber, tenantId, siteId: body.siteId }
+        });
+        
         paymentIntent = await stripeService.createPaymentIntent({
           amount: totals.totalCents,
           currency: currencyCode,
@@ -227,11 +242,17 @@ app.openapi(createOrderRoute, async (c) => {
             orderId,
             orderNumber,
             tenantId,
-            siteId,
+            siteId: body.siteId,
           },
         });
 
+        console.log('[STRIPE] PaymentIntent created successfully:', {
+          id: paymentIntent.id,
+          hasClientSecret: !!paymentIntent.clientSecret
+        });
+
         // Update order with payment intent ID
+        console.log('[STRIPE] Updating order with PaymentIntent ID...');
         await db
           .update(orders)
           .set({ 
@@ -242,9 +263,21 @@ app.openapi(createOrderRoute, async (c) => {
 
         orderWithPaymentStatus.stripePaymentIntentId = paymentIntent.id;
         orderWithPaymentStatus.paymentStatus = 'pending';
+        console.log('[STRIPE] Order updated successfully with PaymentIntent');
+      } else {
+        console.log('[STRIPE] STRIPE_SECRET_KEY not found, skipping PaymentIntent creation');
       }
     } catch (error) {
-      console.error('Error creating Stripe PaymentIntent (non-fatal):', error);
+      console.error('[STRIPE] Error creating Stripe PaymentIntent (non-fatal):', error);
+      if (error instanceof Error) {
+        console.error('[STRIPE] Error details:', {
+          message: error.message,
+          name: error.name,
+          stack: error.stack,
+          hasStripeKey: !!c.env.STRIPE_SECRET_KEY,
+          stripeKeyPrefix: c.env.STRIPE_SECRET_KEY?.substring(0, 15) || 'N/A'
+        });
+      }
       // Continue without Stripe - order is still created successfully
       // Payment can be set up later via separate payment endpoint
     }

@@ -27,13 +27,12 @@ This project uses Drizzle ORM with Cloudflare D1 (SQLite) for a production-ready
 ### **Layer C — Catalog (E-commerce Data)**
 - **categories**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `slug (text, not null)`, `name (text, not null)`, `parent_id (uuid, fk categories.id, nullable)`, `UNIQUE(tenant_id, site_id, slug)`
   - **Default Category**: Each site automatically gets a "Main" category (slug: "main") when the site is created. This serves as the default category for products.
-- **products**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `category_id (fk categories.id, restrict, not null)`, `slug (text, not null)`, `title (text, not null)`, `description (text)`, `status (draft|active|archived)`, `created_at (unixepoch, default now)`, `updated_at (unixepoch, default now)`, `deleted_at (unixepoch, nullable)`, `UNIQUE(tenant_id, site_id, slug)`
-  - **Note**: Each product must have exactly one category. Products default to "Main" category if not specified. The `category_id` is required and enforces referential integrity.
+- **products**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `category_id (fk categories.id, restrict, not null)`, `slug (text, not null)`, `title (text, not null)`, `description (text)`, `status (draft|active|archived)`, `price_amount_cents (int, not null)`, `currency_code (text, default 'USD')`, `sku (text, not null)`, `created_at (unixepoch, default now)`, `updated_at (unixepoch, default now)`, `deleted_at (unixepoch, nullable)`, `UNIQUE(tenant_id, site_id, slug)`, `UNIQUE(tenant_id, site_id, sku)`
+  - **Note**: Each product must have exactly one category. Products default to "Main" category if not specified. The `category_id` is required and enforces referential integrity. Prices are stored directly on products (no variants).
 - **product_categories**: `PRIMARY KEY(product_id, category_id)`, `product_id (fk products.id, cascade)`, `category_id (fk categories.id, cascade)`
   - **Note**: This junction table exists for backwards compatibility but is deprecated. Products now use a direct `category_id` foreign key.
 - **product_images**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `product_id (fk products.id, cascade)`, `url (text, not null)`, `alt (text)`, `position (int, default 0)`
-- **product_variants**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `product_id (fk products.id, cascade)`, `sku (text, not null)`, `price_amount_cents (int, not null)`, `currency_code (char(3) as text, default 'USD')`, `attributes (jsonb, default {})`, `UNIQUE(tenant_id, site_id, sku)`
-- **inventory**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `variant_id (fk product_variants.id, cascade)`, `quantity (int, >=0)`, `safety_stock (int, default 0, >=0)`, `UNIQUE(tenant_id, site_id, variant_id)`
+- **inventory**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `product_id (fk products.id, cascade)`, `quantity (int, >=0)`, `safety_stock (int, default 0, >=0)`, `UNIQUE(tenant_id, site_id, product_id)`
 
 **Security**: 
 - **Public Read Access**: Products and categories are publicly readable (no authentication required)
@@ -64,11 +63,22 @@ This project uses Drizzle ORM with Cloudflare D1 (SQLite) for a production-ready
 - **Ownership Validation**: Users can only modify data they own
 - **Cross-Tenant Protection**: Prevents access to other tenants' data
 
+### **Layer D — Orders & Payments**
+- **orders**: `id (uuid, pk)`, `tenant_id (fk tenants.id, cascade)`, `site_id (fk sites.id, cascade)`, `user_id (fk users.id, cascade, nullable)`, `order_number (text, not null, unique per tenant)`, `status (pending|processing|shipped|delivered|cancelled|refunded)`, `currency_code (text, default 'USD')`, `subtotal_cents (int, >=0)`, `tax_cents (int, >=0)`, `shipping_cents (int, >=0)`, `discount_cents (int, >=0)`, `total_cents (int, >=0)`, `customer_email (text, not null)`, `customer_name (text, not null)`, `shipping_address (json)`, `billing_address (json)`, `notes (text, nullable)`, `stripe_payment_intent_id (text, nullable)`, `payment_status (pending|succeeded|failed|refunded|unpaid, nullable)`, `created_at (unixepoch, default now)`, `updated_at (unixepoch, default now)`, `cancelled_at (unixepoch, nullable)`
+- **order_items**: `id (uuid, pk)`, `order_id (fk orders.id, cascade)`, `product_id (fk products.id, restrict)`, `quantity (int, >0)`, `unit_price_cents (int, >=0)`, `total_price_cents (int, >=0)`, `product_title (text, not null)`, `created_at (unixepoch, default now)`
+  - **Note**: Prices are locked at order creation time. `unit_price_cents` and `product_title` are snapshots from the product at order time.
+
+**Security**: 
+- **Authenticated Write**: All order operations require authentication
+- **Tenant Isolation**: Orders are scoped to tenant and site
+- **Price Locking**: Prices in `order_items` are immutable snapshots from order creation
+
 ### **Application-Level Security**
 - **Query Filtering**: Always filter by `tenant_id` and `site_id` in application queries
 - **Authentication Middleware**: Validates JWT tokens and extracts user context
 - **Tenant Isolation**: Enforces data separation at the application level
 - **Role-Based Access**: Owner, admin, and staff roles for authorization
 - **Automatic Timestamps**: `updated_at` is managed by application logic, not database triggers
+- **Server-Side Price Calculation**: All order prices are calculated server-side from database values to prevent manipulation
 
 

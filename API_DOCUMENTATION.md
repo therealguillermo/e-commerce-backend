@@ -388,7 +388,10 @@ GET /api/products?tenantId={tenantId}&limit={limit}&offset={offset}
       "slug": "product-slug",
       "title": "Product Name",
       "description": "Product description",
-      "status": "draft",
+      "status": "active",
+      "priceAmountCents": 2999,
+      "currencyCode": "USD",
+      "sku": "PROD-001",
       "createdAt": 1705312200,
       "updatedAt": 1705312200
     }
@@ -396,7 +399,7 @@ GET /api/products?tenantId={tenantId}&limit={limit}&offset={offset}
 }
 ```
 
-**Note**: All products include a `categoryId` field. Each product must have exactly one category.
+**Note**: All products include a `categoryId` field. Each product must have exactly one category. Products have prices stored directly (no variants).
 
 #### 2. Get Single Product
 ```http
@@ -419,14 +422,17 @@ GET /api/products/{id}
     "slug": "product-slug",
     "title": "Product Name",
     "description": "Product description",
-    "status": "draft",
+    "status": "active",
+    "priceAmountCents": 2999,
+    "currencyCode": "USD",
+    "sku": "PROD-001",
     "createdAt": 1705312200,
     "updatedAt": 1705312200
   }
 }
 ```
 
-**Note**: Every product includes a `categoryId` field indicating its category.
+**Note**: Every product includes a `categoryId` field indicating its category. Prices are stored directly on products.
 
 #### 3. Create Product
 ```http
@@ -445,7 +451,11 @@ Content-Type: application/json
   "title": "Product Name",
   "description": "Product description",
   "status": "draft",
-  "categoryId": "category-uuid"
+  "categoryId": "category-uuid",
+  "priceAmountCents": 2999,
+  "currencyCode": "USD",
+  "sku": "PROD-001",
+  "initialQuantity": 100
 }
 ```
 
@@ -456,8 +466,12 @@ Content-Type: application/json
 - `description` (optional): Product description
 - `status` (optional): Product status - `draft`, `active`, or `archived` (defaults to `draft`)
 - `categoryId` (optional): Category UUID. If not provided, product will be assigned to the "Main" category (auto-created if it doesn't exist)
+- `priceAmountCents` (required): Product price in cents (e.g., 2999 = $29.99)
+- `currencyCode` (required): ISO 4217 currency code (e.g., "USD")
+- `sku` (required): Stock Keeping Unit identifier
+- `initialQuantity` (optional): Initial inventory quantity (defaults to 0)
 
-**Important**: Every product must have exactly one category. If `categoryId` is omitted, the product will automatically be assigned to the site's "Main" category.
+**Important**: Every product must have exactly one category. If `categoryId` is omitted, the product will automatically be assigned to the site's "Main" category. Prices are stored directly on products (no variants).
 
 **Response (201):**
 ```json
@@ -493,7 +507,10 @@ Content-Type: application/json
   "slug": "updated-slug",
   "title": "Updated Product Name",
   "description": "Updated description",
-  "status": "active"
+  "status": "active",
+  "priceAmountCents": 3999,
+  "currencyCode": "USD",
+  "sku": "PROD-001-UPDATED"
 }
 ```
 
@@ -503,6 +520,9 @@ Content-Type: application/json
 - `title` (optional): Updated product title
 - `description` (optional): Updated product description
 - `status` (optional): Updated product status
+- `priceAmountCents` (optional): Updated product price in cents
+- `currencyCode` (optional): Updated currency code
+- `sku` (optional): Updated SKU identifier
 
 **Response (200):**
 ```json
@@ -924,6 +944,289 @@ Authorization: Bearer <access_token>
 
 ---
 
+### Orders Endpoints
+
+#### 1. Create Order
+```http
+POST /api/orders
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "siteId": "site-uuid",
+  "customerEmail": "customer@example.com",
+  "customerName": "John Doe",
+  "shippingAddress": {
+    "street": "123 Main St",
+    "city": "New York",
+    "state": "NY",
+    "zip": "10001",
+    "country": "US"
+  },
+  "billingAddress": {
+    "street": "123 Main St",
+    "city": "New York",
+    "state": "NY",
+    "zip": "10001",
+    "country": "US"
+  },
+  "items": [
+    {
+      "productId": "product-uuid",
+      "quantity": 2
+    }
+  ],
+  "taxCents": 980,
+  "shippingCents": 500,
+  "discountCents": 0,
+  "currencyCode": "USD",
+  "notes": "Optional order notes"
+}
+```
+
+**Important Security Notes:**
+- **NO PRICES IN REQUEST**: Frontend must NOT send `unitPriceCents`, `subtotalCents`, `totalCents`, etc.
+- **Server-Side Calculation**: All prices are fetched from the database and calculated server-side
+- **Price Locking**: Prices are locked at order creation time in the `order_items` table
+
+**Field Descriptions:**
+- `siteId` (required): Site UUID
+- `customerEmail` (required): Customer email address
+- `customerName` (required): Customer full name
+- `shippingAddress` (required): Shipping address object
+- `billingAddress` (required): Billing address object
+- `items` (required): Array of order items (only `productId` and `quantity`)
+- `taxCents` (optional): Tax amount in cents (defaults to 0)
+- `shippingCents` (optional): Shipping cost in cents (defaults to 0)
+- `discountCents` (optional): Discount amount in cents (defaults to 0)
+- `currencyCode` (optional): Currency code (defaults to "USD")
+- `notes` (optional): Optional order notes
+
+**Response (201):**
+```json
+{
+  "order": {
+    "id": "order-uuid",
+    "tenantId": "tenant-uuid",
+    "siteId": "site-uuid",
+    "userId": "user-uuid",
+    "orderNumber": "ORD-2025-0001",
+    "status": "pending",
+    "paymentStatus": "pending",
+    "currencyCode": "USD",
+    "subtotalCents": 5998,
+    "taxCents": 980,
+    "shippingCents": 500,
+    "discountCents": 0,
+    "totalCents": 7478,
+    "customerEmail": "customer@example.com",
+    "customerName": "John Doe",
+    "stripePaymentIntentId": "pi_...",
+    "createdAt": 1705312200
+  },
+  "paymentIntent": {
+    "id": "pi_...",
+    "clientSecret": "pi_..._secret_..."
+  }
+}
+```
+
+**Note**: If Stripe is not configured, `paymentIntent` will be `null` and `paymentStatus` will be `"unpaid"`.
+
+#### 2. Get Single Order
+```http
+GET /api/orders/{id}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "order": {
+    "id": "order-uuid",
+    "orderNumber": "ORD-2025-0001",
+    "status": "pending",
+    "paymentStatus": "pending",
+    "totalCents": 7478,
+    "customerEmail": "customer@example.com",
+    "stripePaymentIntentId": "pi_...",
+    "createdAt": 1705312200
+  },
+  "items": [
+    {
+      "id": "item-uuid",
+      "productId": "product-uuid",
+      "productTitle": "Product Name",
+      "quantity": 2,
+      "unitPriceCents": 2999,
+      "totalPriceCents": 5998
+    }
+  ]
+}
+```
+
+#### 3. List Orders
+```http
+GET /api/orders?siteId={siteId}&status={status}&limit={limit}&offset={offset}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Query Parameters:**
+- `siteId` (optional): Filter by site UUID
+- `status` (optional): Filter by order status
+- `limit` (optional): Number of orders to return (default: 50, max: 100)
+- `offset` (optional): Number of orders to skip (default: 0)
+
+**Response (200):**
+```json
+{
+  "orders": [
+    {
+      "id": "order-uuid",
+      "orderNumber": "ORD-2025-0001",
+      "status": "pending",
+      "paymentStatus": "pending",
+      "totalCents": 7478,
+      "customerEmail": "customer@example.com",
+      "createdAt": 1705312200
+    }
+  ],
+  "total": 1
+}
+```
+
+#### 4. Update Order Status
+```http
+PUT /api/orders/{id}/status
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Request Body:**
+```json
+{
+  "status": "processing"
+}
+```
+
+**Valid Status Values:**
+- `pending` - Order created, awaiting processing
+- `processing` - Order being prepared
+- `shipped` - Order has been shipped
+- `delivered` - Order delivered to customer
+- `cancelled` - Order cancelled
+- `refunded` - Order refunded
+
+**Response (200):**
+```json
+{
+  "order": {
+    "id": "order-uuid",
+    "status": "processing",
+    "updatedAt": 1705312300
+  }
+}
+```
+
+#### 5. Cancel Order
+```http
+POST /api/orders/{id}/cancel
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Response (200):**
+```json
+{
+  "order": {
+    "id": "order-uuid",
+    "status": "cancelled",
+    "cancelledAt": 1705312400
+  },
+  "message": "Order cancelled successfully"
+}
+```
+
+**Note**: Cancelling an order will:
+- Restore inventory for all items
+- If payment was successful, initiate a Stripe refund
+- Set `cancelledAt` timestamp
+
+---
+
+### Payments Endpoints
+
+#### 1. Confirm Payment
+```http
+POST /api/orders/{id}/payments/confirm
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "paymentIntentId": "pi_..."
+}
+```
+
+**Response (200):**
+```json
+{
+  "order": {
+    "id": "order-uuid",
+    "paymentStatus": "succeeded",
+    "stripePaymentIntentId": "pi_..."
+  },
+  "message": "Payment confirmed successfully"
+}
+```
+
+---
+
+### Webhooks
+
+#### 1. Stripe Webhook Handler
+```http
+POST /api/webhooks/stripe
+Stripe-Signature: <signature>
+```
+
+**Authentication**: None (verified via Stripe signature)
+
+**Handled Events:**
+- `payment_intent.succeeded` - Updates order payment status and decreases inventory
+- `payment_intent.payment_failed` - Updates order payment status
+- `payment_intent.canceled` - Updates order payment status
+- `charge.refunded` - Updates order payment status and restores inventory
+
+**Response (200):**
+```json
+{
+  "received": true
+}
+```
+
+**Note**: This endpoint verifies the Stripe webhook signature before processing events.
+
+---
+
 ## Error Responses
 
 ### Common Error Codes
@@ -1126,6 +1429,64 @@ curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   "http://localhost:8787/api/images?tenantId=YOUR_TENANT_ID"
 ```
 
+#### Test Orders
+```bash
+# Create an order (prices calculated server-side - do NOT send prices)
+curl -X POST http://localhost:8787/api/orders \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "siteId": "YOUR_SITE_ID",
+    "customerEmail": "customer@example.com",
+    "customerName": "John Doe",
+    "shippingAddress": {
+      "street": "123 Main St",
+      "city": "New York",
+      "state": "NY",
+      "zip": "10001",
+      "country": "US"
+    },
+    "billingAddress": {
+      "street": "123 Main St",
+      "city": "New York",
+      "state": "NY",
+      "zip": "10001",
+      "country": "US"
+    },
+    "items": [
+      {
+        "productId": "PRODUCT_UUID_1",
+        "quantity": 2
+      },
+      {
+        "productId": "PRODUCT_UUID_2",
+        "quantity": 1
+      }
+    ],
+    "taxCents": 980,
+    "shippingCents": 500,
+    "discountCents": 0
+  }'
+
+# Get order details
+curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  "http://localhost:8787/api/orders/ORDER_UUID"
+
+# List all orders
+curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  "http://localhost:8787/api/orders?siteId=YOUR_SITE_ID"
+
+# Update order status (admin/owner only)
+curl -X PUT "http://localhost:8787/api/orders/ORDER_UUID/status" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "processing"}'
+
+# Cancel order (admin/owner only)
+curl -X POST "http://localhost:8787/api/orders/ORDER_UUID/cancel" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
 ### Using Browser
 Navigate to:
 - `http://localhost:8787/` - Root health check
@@ -1139,9 +1500,11 @@ Navigate to:
 - **Framework**: Hono with OpenAPI integration
 - **Database**: Drizzle ORM with Cloudflare D1
 - **Storage**: Cloudflare R2 for images
+- **Payments**: Stripe PaymentIntents with direct fetch API (Cloudflare Workers compatible)
 - **Authentication**: JWT with bcrypt password hashing
 - **Validation**: Zod schemas for request/response validation
 - **CORS**: Enabled for all origins
 - **Logging**: Request/response logging enabled
 - **Rate Limiting**: Applied to authentication endpoints
 - **Multi-tenancy**: Complete tenant isolation enforced
+- **Security**: Server-side price calculation prevents price manipulation

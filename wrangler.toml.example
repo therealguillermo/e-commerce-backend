@@ -1,0 +1,26 @@
+name = "shop-edge"
+main = "dist/index.mjs"
+compatibility_date = "2025-10-04"
+
+[[d1_databases]]
+binding = "DB"                 # available as env.DB
+database_name = "shop-edge-db"
+database_id = "your-database-id-here"  # Replace with your actual database ID
+migrations_dir = "drizzle"
+
+[[kv_namespaces]]
+binding = "TENANT_KV"          # env.TENANT_KV
+id = "local-tenant-kv"
+
+[[r2_buckets]]
+binding = "ASSETS"             # env.ASSETS
+bucket_name = "shop-assets"
+
+# Stripe Configuration (for local development)
+# Get your test keys from: https://dashboard.stripe.com/test/apikeys
+# For production, use: wrangler secret put STRIPE_SECRET_KEY
+# DO NOT commit actual secret values to git!
+[vars]
+STRIPE_SECRET_KEY = "sk_test_..."        # Replace with your Stripe secret key
+STRIPE_WEBHOOK_SECRET = "whsec_..."      # Replace with your webhook signing secret
+
