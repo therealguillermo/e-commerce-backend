@@ -31,7 +31,7 @@ export const CreateProductSchema = z.object({
   priceAmountCents: z.number().int().min(0, 'Price must be >= 0'), // Price in cents (required)
   currencyCode: z.string().length(3).optional().default('USD'), // Currency code
   sku: z.string().min(1, 'SKU is required'), // SKU (required)
-  initialQuantity: z.number().int().min(0).optional().default(0), // Initial inventory quantity
+  initialQuantity: z.number().int().min(-1).optional(), // Initial inventory quantity (-1 = unlimited, undefined = no inventory record)
 });
 
 export const UpdateProductSchema = z.object({
@@ -385,3 +385,54 @@ export type OrdersResponse = z.infer<typeof OrdersResponseSchema>;
 export type ConfirmPayment = z.infer<typeof ConfirmPaymentSchema>;
 export type PaymentIntentResponse = z.infer<typeof PaymentIntentResponseSchema>;
 export type OrderWithPaymentResponse = z.infer<typeof OrderWithPaymentResponseSchema>;
+
+// Inventory schemas
+export const InventorySchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  siteId: z.string().uuid(),
+  productId: z.string().uuid(),
+  quantity: z.number().int().min(-1), // -1 represents unlimited inventory
+  safetyStock: z.number().int().min(0),
+});
+
+export const CreateInventorySchema = z.object({
+  productId: z.string().uuid('Invalid product ID format'),
+  quantity: z.number().int().min(-1, 'Quantity must be >= -1 (-1 = unlimited)'),
+  safetyStock: z.number().int().min(0).optional().default(0),
+});
+
+export const UpdateInventorySchema = z.object({
+  quantity: z.number().int().min(-1, 'Quantity must be >= -1 (-1 = unlimited)').optional(),
+  safetyStock: z.number().int().min(0).optional(),
+});
+
+export const InventoryResponseSchema = z.object({
+  inventory: InventorySchema,
+});
+
+export const InventoriesResponseSchema = z.object({
+  inventories: z.array(InventorySchema),
+  total: z.number().int().min(0).optional(),
+});
+
+// Inventory query schemas
+export const GetInventoriesQuerySchema = z.object({
+  siteId: z.string().uuid('Invalid site ID format').optional(),
+  productId: z.string().uuid('Invalid product ID format').optional(),
+  limit: z.string().regex(/^\d+$/).transform(Number).optional(),
+  offset: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+export const GetInventoryParamsSchema = z.object({
+  productId: z.string().uuid('Invalid product ID format'),
+});
+
+// Type exports
+export type Inventory = z.infer<typeof InventorySchema>;
+export type CreateInventory = z.infer<typeof CreateInventorySchema>;
+export type UpdateInventory = z.infer<typeof UpdateInventorySchema>;
+export type InventoryResponse = z.infer<typeof InventoryResponseSchema>;
+export type InventoriesResponse = z.infer<typeof InventoriesResponseSchema>;
+export type GetInventoriesQuery = z.infer<typeof GetInventoriesQuerySchema>;
+export type GetInventoryParams = z.infer<typeof GetInventoryParamsSchema>;

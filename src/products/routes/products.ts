@@ -439,16 +439,17 @@ app.openapi(createProductRoute, async (c) => {
     
     await db.insert(products).values(productToInsert);
     
-    // Create inventory record if initial quantity is provided
-    const initialQuantity = body.initialQuantity ?? 0;
-    if (initialQuantity > 0) {
+    // Create inventory record if initial quantity is provided (including -1 for unlimited)
+    // If initialQuantity is provided (even if 0 or -1), create inventory record
+    // If undefined, don't create inventory record (inventory is optional)
+    if (body.initialQuantity !== undefined) {
       const inventoryId = crypto.randomUUID();
       await db.insert(inventory).values({
         id: inventoryId,
         tenantId: userTenantId,
         siteId: body.siteId,
         productId: newProduct.id,
-        quantity: initialQuantity,
+        quantity: body.initialQuantity,
         safetyStock: 0,
       });
     }

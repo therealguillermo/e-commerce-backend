@@ -24,7 +24,7 @@ import {
   getTenantIdFromSite,
 } from '../helpers/order-helpers';
 import { getStripeService } from '../../payments/services/stripe-service';
-import { restoreInventory } from '../helpers/inventory-helpers';
+import { restoreInventory, deductInventoryOnOrder } from '../helpers/inventory-helpers';
 
 const app = new OpenAPIHono();
 
@@ -203,6 +203,18 @@ app.openapi(createOrderRoute, async (c) => {
     });
 
     await db.insert(orderItems).values(orderItemsToInsert);
+
+    // Deduct inventory immediately on order creation
+    const inventoryDeduction = await deductInventoryOnOrder(
+      body.items,
+      tenantId,
+      body.siteId,
+      db
+    );
+    if (!inventoryDeduction.success) {
+      // Log errors but don't fail the order - inventory was already checked
+      console.error('Inventory deduction errors:', inventoryDeduction.errors);
+    }
 
     // Set payment status to 'unpaid' initially
     await db

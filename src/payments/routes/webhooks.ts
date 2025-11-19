@@ -154,10 +154,12 @@ async function handlePaymentIntentSucceeded(
     })
     .where(eq(orders.id, orderId));
 
-  // Decrease inventory
-  await decreaseInventory(orderId, order.tenantId, order.siteId, db);
+  // Note: Inventory is now deducted on order creation, not on payment success
+  // This prevents double deduction. If you need to deduct on payment success instead,
+  // remove the deduction from order creation and uncomment the line below:
+  // await decreaseInventory(orderId, order.tenantId, order.siteId, db);
 
-  console.log(`Order ${orderId} payment succeeded, inventory decreased`);
+  console.log(`Order ${orderId} payment succeeded`);
 }
 
 /**

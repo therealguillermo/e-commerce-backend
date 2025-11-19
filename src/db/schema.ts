@@ -227,7 +227,7 @@ export const inventory = sqliteTable(
     ).on(t.tenantId, t.siteId, t.productId),
     inventoryQuantityNonnegative: check(
       "inventory_quantity_nonnegative",
-      sql`"quantity" >= 0`
+      sql`"quantity" >= -1`
     ),
     inventorySafetyNonnegative: check(
       "inventory_safety_nonnegative",

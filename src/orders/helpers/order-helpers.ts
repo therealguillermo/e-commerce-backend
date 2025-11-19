@@ -190,29 +190,23 @@ export async function checkInventory(
 
   // Check each item
   for (const item of items) {
-    const availableQuantity = inventoryMap.get(item.productId) ?? 0;
+    const availableQuantity = inventoryMap.get(item.productId);
+    
+    // If no inventory record exists, treat as unlimited (inventory is optional)
+    if (availableQuantity === undefined) {
+      continue; // Skip check - inventory is optional
+    }
+    
+    // If quantity is -1, treat as unlimited
+    if (availableQuantity === -1) {
+      continue; // Skip check - unlimited inventory
+    }
 
+    // Otherwise, check if we have enough inventory
     if (availableQuantity < item.quantity) {
       errors.push(
         `Insufficient inventory for product ${item.productId}: requested ${item.quantity}, available ${availableQuantity}`
       );
-    }
-  }
-
-  // Check if any products have no inventory record
-  const foundProductIds = new Set(inventoryRecords.map((inv) => inv.productId));
-  const missingInventoryProductIds = productIds.filter((id) => !foundProductIds.has(id));
-
-  if (missingInventoryProductIds.length > 0) {
-    // If inventory records don't exist, we might want to allow the order
-    // or treat it as 0 inventory. For now, we'll treat missing inventory as 0.
-    for (const productId of missingInventoryProductIds) {
-      const item = items.find((i) => i.productId === productId);
-      if (item && item.quantity > 0) {
-        errors.push(
-          `No inventory record found for product ${productId}: requested ${item.quantity}, available 0`
-        );
-      }
     }
   }
 
