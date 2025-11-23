@@ -192,8 +192,8 @@ export class StripeService {
 /**
  * Get Stripe service instance from environment
  */
-export function getStripeService(env: { STRIPE_SECRET_KEY?: string }, fetch?: typeof globalThis.fetch): StripeService {
-  const secretKey = env.STRIPE_SECRET_KEY;
+export function getStripeService(env: { STRIPE_SECRET_KEY?: string } | any, fetch?: typeof globalThis.fetch): StripeService {
+  const secretKey = (env as any).STRIPE_SECRET_KEY;
 
   if (!secretKey) {
     throw new Error('STRIPE_SECRET_KEY environment variable is not set');

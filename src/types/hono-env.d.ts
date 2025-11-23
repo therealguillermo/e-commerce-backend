@@ -5,6 +5,11 @@ declare module 'hono' {
       DB: D1Database;
       TENANT_KV: KVNamespace;
       ASSETS: R2Bucket;
+      // Stripe configuration (optional - can be set via wrangler.toml vars or secrets)
+      STRIPE_SECRET_KEY?: string;
+      STRIPE_WEBHOOK_SECRET?: string;
+      // Environment variable (optional)
+      ENVIRONMENT?: string;
     };
   }
 }

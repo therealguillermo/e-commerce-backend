@@ -336,3 +336,9 @@ export const orderItems = sqliteTable(
     ),
   })
 );
+
+// Webhook idempotency tracking
+export const processedWebhookEvents = sqliteTable("processed_webhook_events", {
+  eventId: text("event_id").primaryKey(), // Stripe event ID (e.g., "evt_1234567890")
+  processedAt: integer("processed_at").default(sql`(unixepoch())`).notNull(), // When the event was processed
+});

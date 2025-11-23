@@ -8,7 +8,7 @@ export const ProductSchema = z.object({
   categoryId: z.string().uuid(),
   slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
-  description: z.string().optional(),
+  description: z.string().nullable().optional(),
   status: z.enum(['draft', 'active', 'archived']).default('draft'),
   mainImageId: z.string().uuid().nullable().optional(),
   priceAmountCents: z.number().int().min(0),
@@ -25,7 +25,7 @@ export const CreateProductSchema = z.object({
   categoryId: z.string().uuid('Invalid category ID format').optional(), // Optional - defaults to Main category
   slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long'),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long'),
-  description: z.string().optional(),
+  description: z.string().nullable().optional(),
   status: z.enum(['draft', 'active', 'archived']).default('draft'),
   mainImageId: z.string().uuid('Invalid image ID format').nullable().optional(),
   priceAmountCents: z.number().int().min(0, 'Price must be >= 0'), // Price in cents (required)
@@ -38,7 +38,7 @@ export const UpdateProductSchema = z.object({
   categoryId: z.string().uuid('Invalid category ID format').optional(),
   slug: z.string().min(1, 'Slug is required').max(255, 'Slug too long').optional(),
   title: z.string().min(1, 'Title is required').max(255, 'Title too long').optional(),
-  description: z.string().optional(),
+  description: z.string().nullable().optional(),
   status: z.enum(['draft', 'active', 'archived']).optional(),
   mainImageId: z.string().uuid('Invalid image ID format').nullable().optional(),
   priceAmountCents: z.number().int().min(0).optional(),
