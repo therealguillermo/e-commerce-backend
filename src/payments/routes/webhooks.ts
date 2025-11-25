@@ -4,7 +4,10 @@ import { orders, processedWebhookEvents } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 import { getStripeService } from '../services/stripe-service';
 import { decreaseInventory, restoreInventory } from '../../orders/helpers/inventory-helpers';
+// Import Stripe - esbuild will resolve to worker build via package.json exports
+// The build script uses --conditions=worker to select the correct build
 import Stripe from 'stripe';
+import { calculateStripeFee } from '../../orders/helpers/tax-helpers';
 
 const app = new OpenAPIHono();
 
@@ -30,10 +33,10 @@ app.post('/stripe', async (c) => {
     const rawBody = await c.req.text();
     const stripeService = getStripeService(c.env);
 
-    // Verify webhook signature
+    // Verify webhook signature using async method with web crypto (prevents hanging in Workers)
     let event: Stripe.Event;
     try {
-      event = stripeService.verifyWebhookSignature(rawBody, signature, webhookSecret);
+      event = await stripeService.verifyWebhookSignature(rawBody, signature, webhookSecret);
       console.log(`[WEBHOOK] Verified event: ${event.id}, type: ${event.type}`);
     } catch (error) {
       console.error('[WEBHOOK] Signature verification failed:', error);
@@ -166,15 +169,38 @@ async function handlePaymentIntentSucceeded(
     // Still process, but log the discrepancy
   }
 
+  // Calculate and capture Stripe fees
+  // Stripe fees: 2.9% + $0.30 per transaction
+  // We calculate this for accounting purposes (fees are absorbed, not passed to customer)
+  let stripeFeeCents: number | null = null;
+  try {
+    // Try to get actual fee from charge if available
+    if (paymentIntent.latest_charge && typeof paymentIntent.latest_charge === 'string') {
+      // The charge object contains the actual fee, but we need to retrieve it
+      // For now, calculate based on standard Stripe fee structure
+      stripeFeeCents = calculateStripeFee(paymentIntent.amount);
+      console.log(`[WEBHOOK] Calculated Stripe fee: ${stripeFeeCents} cents for amount: ${paymentIntent.amount} cents`);
+    } else {
+      // Calculate estimated fee if charge not available yet
+      stripeFeeCents = calculateStripeFee(paymentIntent.amount);
+      console.log(`[WEBHOOK] Estimated Stripe fee: ${stripeFeeCents} cents for amount: ${paymentIntent.amount} cents`);
+    }
+  } catch (error) {
+    console.error('[WEBHOOK] Error calculating Stripe fee:', error);
+    // Calculate estimated fee as fallback
+    stripeFeeCents = calculateStripeFee(paymentIntent.amount);
+  }
+
   const now = Math.floor(Date.now() / 1000);
 
-  // Update order status
+  // Update order status and fee
   try {
     await db
       .update(orders)
       .set({
         paymentStatus: 'succeeded',
         status: 'processing',
+        stripeFeeCents,
         updatedAt: now,
       })
       .where(eq(orders.id, orderId));

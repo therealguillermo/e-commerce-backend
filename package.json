@@ -8,7 +8,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply shop-edge-db",
     "db:studio": "drizzle-kit studio",
-    "build": "esbuild src/index.ts --bundle --format=esm --outfile=dist/index.mjs --external:@cloudflare/workers-types",
+    "build": "esbuild src/index.ts --bundle --format=esm --outfile=dist/index.mjs --external:@cloudflare/workers-types --conditions=worker",
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:run": "vitest run",

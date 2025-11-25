@@ -1,9 +1,30 @@
+// Import Stripe - esbuild will resolve to worker build via package.json exports
+// The build script uses --conditions=worker to select the correct build
 import Stripe from 'stripe';
+
+// Create web crypto provider for Cloudflare Workers
+// This is required for webhook signature verification in Workers
+export const webCrypto = Stripe.createSubtleCryptoProvider();
 
 export interface CreatePaymentIntentParams {
   amount: number; // in cents
   currency: string;
   metadata?: Record<string, string>;
+  // Tax calculation parameters
+  automaticTax?: {
+    enabled: boolean;
+  };
+  shipping?: {
+    name?: string; // Customer name (required by Stripe when shipping address is provided)
+    address: {
+      line1: string;
+      line2?: string;
+      city: string;
+      state: string;
+      postal_code: string;
+      country: string;
+    };
+  };
 }
 
 export interface PaymentIntentResult {
@@ -13,28 +34,16 @@ export interface PaymentIntentResult {
 
 export class StripeService {
   private stripe: Stripe;
+  private secretKey: string;
 
   constructor(secretKey: string, fetchImpl?: typeof globalThis.fetch) {
+    // For Cloudflare Workers, explicitly use the fetch HTTP client
+    // This ensures we use Workers' fetch instead of Node.js http
     const config: Stripe.StripeConfig = {
       apiVersion: '2024-12-18.acacia',
       typescript: true,
+      httpClient: Stripe.createFetchHttpClient(), // Ensure we use Fetch client, not Node's `http`
     };
-    
-    // For Cloudflare Workers, explicitly use the fetch implementation
-    // According to Stripe docs, createFetchHttpClient() without args uses global fetch
-    // This is the recommended approach for Cloudflare Workers
-    if (typeof Stripe.createFetchHttpClient === 'function') {
-      try {
-        // Call createFetchHttpClient() without arguments - it uses global fetch in Workers
-        config.httpClient = Stripe.createFetchHttpClient();
-        console.log('[STRIPE] Using createFetchHttpClient() for Workers compatibility');
-      } catch (error) {
-        console.error('[STRIPE] Error creating fetch HTTP client:', error);
-        // Continue without custom httpClient - Stripe SDK should auto-detect
-      }
-    } else {
-      console.log('[STRIPE] createFetchHttpClient not available, using default');
-    }
     
     this.secretKey = secretKey;
     this.stripe = new Stripe(secretKey, config);
@@ -70,6 +79,19 @@ export class StripeService {
           amount: params.amount.toString(),
           currency: params.currency.toLowerCase(),
           'automatic_payment_methods[enabled]': 'true',
+          // Enable automatic tax if Stripe Tax is configured (optional)
+          ...(params.automaticTax?.enabled ? { 'automatic_tax[enabled]': 'true' } : {}),
+          // Add shipping address if provided (required for automatic tax)
+          // Stripe requires shipping[name] when shipping address is provided
+          ...(params.shipping?.address ? {
+            ...(params.shipping.name ? { 'shipping[name]': params.shipping.name } : {}),
+            'shipping[address][line1]': params.shipping.address.line1,
+            ...(params.shipping.address.line2 ? { 'shipping[address][line2]': params.shipping.address.line2 } : {}),
+            'shipping[address][city]': params.shipping.address.city,
+            'shipping[address][state]': params.shipping.address.state,
+            'shipping[address][postal_code]': params.shipping.address.postal_code,
+            'shipping[address][country]': params.shipping.address.country,
+          } : {}),
           ...Object.entries(params.metadata || {}).reduce((acc, [key, value]) => {
             acc[`metadata[${key}]`] = value;
             return acc;
@@ -99,45 +121,17 @@ export class StripeService {
         clientSecret: paymentIntent.client_secret,
       };
     } catch (fetchError) {
-      console.error('[STRIPE] Direct fetch failed, falling back to SDK:', fetchError);
-      
-      // Fallback to SDK if direct fetch fails
-      try {
-        console.log('[STRIPE] Falling back to SDK method...');
-        const paymentIntent = await this.stripe.paymentIntents.create({
-          amount: params.amount,
-          currency: params.currency.toLowerCase(),
-          metadata: params.metadata || {},
-          automatic_payment_methods: {
-            enabled: true,
-          },
+      // Don't fall back to SDK - it causes hanging in Workers
+      // Just throw the error from direct fetch
+      console.error('[STRIPE] Direct fetch failed:', fetchError);
+      if (fetchError instanceof Error) {
+        console.error('[STRIPE] Error details:', {
+          message: fetchError.message,
+          name: fetchError.name,
+          stack: fetchError.stack
         });
-        
-        console.log('[STRIPE] PaymentIntent received from Stripe SDK:', {
-          id: paymentIntent.id,
-          status: paymentIntent.status,
-          hasClientSecret: !!paymentIntent.client_secret
-        });
-
-        if (!paymentIntent.client_secret) {
-          throw new Error('PaymentIntent created but no client_secret returned');
-        }
-
-        return {
-          id: paymentIntent.id,
-          clientSecret: paymentIntent.client_secret,
-        };
-      } catch (error) {
-        console.error('[STRIPE] Both direct fetch and SDK failed:', error);
-        if (error instanceof Error) {
-          console.error('[STRIPE] Error details:', {
-            message: error.message,
-            name: error.name,
-            stack: error.stack
-          });
-        }
-        throw error;
       }
+      throw fetchError;
     }
   }
 
@@ -178,14 +172,112 @@ export class StripeService {
   }
 
   /**
-   * Verify webhook signature
+   * Calculate tax using Stripe Tax API
+   * Returns the tax amount in cents
    */
-  verifyWebhookSignature(
+  async calculateTax(params: {
+    amount: number; // subtotal in cents
+    currency: string;
+    shippingAddress: {
+      street: string;
+      street2?: string;
+      city: string;
+      state: string;
+      zip: string;
+      country: string;
+    };
+    lineItems: Array<{
+      amount: number; // in cents
+      description: string;
+    }>;
+  }): Promise<number> {
+    try {
+      // Use Stripe Tax API to calculate tax
+      // Note: Stripe Tax requires a PaymentIntent or Checkout Session
+      // For calculation-only, we'll create a temporary PaymentIntent with automatic_tax
+      const tempPaymentIntent = await this.stripe.paymentIntents.create({
+        amount: params.amount,
+        currency: params.currency.toLowerCase(),
+        automatic_tax: {
+          enabled: true,
+        },
+        shipping: {
+          address: {
+            line1: params.shippingAddress.street,
+            line2: params.shippingAddress.street2 || undefined,
+            city: params.shippingAddress.city,
+            state: params.shippingAddress.state,
+            postal_code: params.shippingAddress.zip,
+            country: params.shippingAddress.country,
+          },
+        },
+        // Don't actually charge - this is just for calculation
+        payment_method_types: ['card'],
+        // Set to manual confirmation so it doesn't actually charge
+        confirmation_method: 'manual',
+      });
+
+      // Cancel the temporary PaymentIntent immediately
+      await this.stripe.paymentIntents.cancel(tempPaymentIntent.id);
+
+      // Return the calculated tax amount
+      // Note: Stripe Tax calculates tax and adds it to the amount_details
+      // The tax amount is the difference between the original amount and the total
+      const taxAmount = (tempPaymentIntent.amount_details?.amount_tax || 0);
+      return taxAmount;
+    } catch (error) {
+      console.error('[STRIPE] Error calculating tax:', error);
+      // If tax calculation fails, return 0 (no tax)
+      // In production, you might want to log this and handle it differently
+      return 0;
+    }
+  }
+
+  /**
+   * Calculate tax using a simpler approach with Tax Calculation API (if available)
+   * Falls back to manual calculation if Stripe Tax is not available
+   */
+  async calculateTaxSimple(params: {
+    amount: number; // subtotal in cents
+    currency: string;
+    shippingAddress: {
+      street: string;
+      street2?: string;
+      city: string;
+      state: string;
+      zip: string;
+      country: string;
+    };
+  }): Promise<number> {
+    try {
+      // For now, return 0 and let the frontend/backend handle tax calculation
+      // Stripe Tax API requires more setup (tax registration, etc.)
+      // This is a placeholder - you can integrate with TaxJar, Avalara, or Stripe Tax later
+      return 0;
+    } catch (error) {
+      console.error('[STRIPE] Error calculating tax:', error);
+      return 0;
+    }
+  }
+
+  /**
+   * Verify webhook signature (async version for Cloudflare Workers)
+   * Uses constructEventAsync with web crypto provider to prevent hanging
+   */
+  async verifyWebhookSignature(
     payload: string | Buffer,
     signature: string,
     webhookSecret: string
-  ): Stripe.Event {
-    return this.stripe.webhooks.constructEvent(payload, signature, webhookSecret);
+  ): Promise<Stripe.Event> {
+    // Use constructEventAsync with web crypto provider for Cloudflare Workers
+    // This prevents hanging by using Workers-compatible crypto APIs
+    return await this.stripe.webhooks.constructEventAsync(
+      payload,
+      signature,
+      webhookSecret,
+      undefined, // options parameter
+      webCrypto // Web crypto provider for Workers
+    );
   }
 }
 

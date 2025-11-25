@@ -259,6 +259,7 @@ export const orders = sqliteTable(
     notes: text("notes"), // Optional order notes
     stripePaymentIntentId: text("stripe_payment_intent_id"), // Stripe PaymentIntent ID
     paymentStatus: text("payment_status"), // 'pending'|'succeeded'|'failed'|'refunded'
+    stripeFeeCents: integer("stripe_fee_cents"), // Stripe processing fee (2.9% + $0.30) - tracked for accounting
     createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
     updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
     cancelledAt: integer("cancelled_at"), // When order was cancelled
@@ -291,6 +292,10 @@ export const orders = sqliteTable(
     ordersDiscountNonnegative: check(
       "orders_discount_nonnegative",
       sql`"discount_cents" >= 0`
+    ),
+    ordersStripeFeeNonnegative: check(
+      "orders_stripe_fee_nonnegative",
+      sql`("stripe_fee_cents" IS NULL OR "stripe_fee_cents" >= 0)`
     ),
     ordersTotalNonnegative: check(
       "orders_total_nonnegative",

@@ -25,6 +25,7 @@ import {
 } from '../helpers/order-helpers';
 import { getStripeService } from '../../payments/services/stripe-service';
 import { restoreInventory, deductInventoryOnOrder } from '../helpers/inventory-helpers';
+import { calculateSalesTax } from '../helpers/tax-helpers';
 
 const app = new OpenAPIHono();
 
@@ -145,10 +146,31 @@ app.openapi(createOrderRoute, async (c) => {
       };
     });
 
-    const taxCents = body.taxCents ?? 0;
     const shippingCents = body.shippingCents ?? 0;
     const discountCents = body.discountCents ?? 0;
     const currencyCode = body.currencyCode ?? 'USD';
+
+    // Calculate subtotal first
+    const subtotalCents = itemsWithPrices.reduce(
+      (sum, item) => sum + item.quantity * item.unitPriceCents,
+      0
+    );
+
+    // Calculate tax server-side (ignore client-provided tax for security)
+    // If client provides taxCents, we'll still recalculate to ensure accuracy
+    let taxCents: number;
+    try {
+      taxCents = await calculateSalesTax(
+        subtotalCents,
+        body.shippingAddress,
+        currencyCode,
+        c.env
+      );
+      console.log(`[TAX] Calculated tax: ${taxCents} cents for address in ${body.shippingAddress.state}, ${body.shippingAddress.country}`);
+    } catch (error) {
+      console.error('[TAX] Error calculating tax, defaulting to 0:', error);
+      taxCents = 0;
+    }
 
     const totals = calculateOrderTotals(itemsWithPrices, taxCents, shippingCents, discountCents);
 
@@ -179,6 +201,7 @@ app.openapi(createOrderRoute, async (c) => {
       notes: body.notes ?? null,
       stripePaymentIntentId: null,
       paymentStatus: null,
+      stripeFeeCents: null, // Will be populated when payment succeeds
       createdAt: now,
       updatedAt: now,
       cancelledAt: null,
@@ -247,6 +270,8 @@ app.openapi(createOrderRoute, async (c) => {
           metadata: { orderId, orderNumber, tenantId, siteId: body.siteId }
         });
         
+        // Create PaymentIntent with shipping address for Stripe Tax (if enabled)
+        // Note: We calculate tax ourselves, but Stripe Tax can be enabled for automatic tax collection/reporting
         paymentIntent = await stripeService.createPaymentIntent({
           amount: totals.totalCents,
           currency: currencyCode,
@@ -255,6 +280,24 @@ app.openapi(createOrderRoute, async (c) => {
             orderNumber,
             tenantId,
             siteId: body.siteId,
+          },
+          // Enable automatic tax if you have Stripe Tax configured
+          // This is optional - you can enable it in your Stripe dashboard
+          automaticTax: {
+            enabled: false, // Set to true if you have Stripe Tax enabled
+          },
+          // Include shipping address (required if automatic_tax is enabled)
+          // Stripe requires shipping[name] when shipping address is provided
+          shipping: {
+            name: body.customerName, // Required by Stripe when shipping address is provided
+            address: {
+              line1: body.shippingAddress.street,
+              ...(body.shippingAddress.street2 ? { line2: body.shippingAddress.street2 } : {}),
+              city: body.shippingAddress.city,
+              state: body.shippingAddress.state,
+              postal_code: body.shippingAddress.zip,
+              country: body.shippingAddress.country,
+            },
           },
         });
 
@@ -274,7 +317,7 @@ app.openapi(createOrderRoute, async (c) => {
           .where(eq(orders.id, orderId));
 
         orderWithPaymentStatus.stripePaymentIntentId = paymentIntent.id;
-        orderWithPaymentStatus.paymentStatus = 'pending';
+        orderWithPaymentStatus.paymentStatus = 'pending' as const;
         console.log('[STRIPE] Order updated successfully with PaymentIntent');
       } else {
         console.log('[STRIPE] STRIPE_SECRET_KEY not found, skipping PaymentIntent creation');
