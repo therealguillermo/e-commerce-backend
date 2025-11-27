@@ -360,6 +360,138 @@ export const ConfirmPaymentSchema = z.object({
   paymentIntentId: z.string().min(1, 'Payment intent ID is required'),
 });
 
+export const TenantParamsSchema = z.object({
+  tenantId: z.string().uuid('Invalid tenant ID format'),
+});
+
+export const FinanceBalanceEntrySchema = z.object({
+  amount: z.number(),
+  currency: z.string().length(3),
+});
+
+export const FinancePayoutSchema = z.object({
+  id: z.string(),
+  amount: z.number(),
+  currency: z.string().length(3),
+  status: z.string(),
+  arrivalDate: z.number().int(),
+  created: z.number().int(),
+  method: z.enum(['standard', 'instant']),
+  description: z.string().nullable().optional(),
+  statementDescriptor: z.string().nullable().optional(),
+});
+
+export const FinanceTransactionSchema = z.object({
+  id: z.string(),
+  amount: z.number(),
+  currency: z.string().length(3),
+  type: z.string(),
+  created: z.number().int(),
+  description: z.string().nullable().optional(),
+  fee: z.number().nullable().optional(),
+  net: z.number().nullable().optional(),
+});
+
+export const FinanceSnapshotSchema = z.object({
+  fetchedAt: z.number().int(),
+  balances: z.object({
+    pending: z.array(FinanceBalanceEntrySchema),
+    available: z.array(FinanceBalanceEntrySchema),
+    instantAvailable: z.array(FinanceBalanceEntrySchema),
+  }),
+  payouts: z.array(FinancePayoutSchema),
+  transactions: z.array(FinanceTransactionSchema),
+});
+
+export const CreateConnectedAccountSchema = z.object({
+  email: z.string().email('Invalid email format').optional(),
+  country: z.string().length(2, 'Country must be 2-letter ISO code').optional(),
+  businessType: z.enum(['individual', 'company']).optional(),
+  defaultCurrency: z.string().length(3).optional(),
+  metadata: z.record(z.string(), z.string()).optional(),
+  tosAcceptanceIp: z.string().optional(),
+});
+
+export const StripeAccountOverviewSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  stripeAccountId: z.string(),
+  status: z.string(),
+  chargesEnabled: z.boolean(),
+  payoutsEnabled: z.boolean(),
+  detailsSubmitted: z.boolean(),
+  capabilities: z.record(z.string(), z.string()).optional(),
+  requirements: z.object({
+    currentlyDue: z.array(z.string()),
+    disabledReason: z.string().nullable(),
+    dueBy: z.number().int().nullable(),
+  }),
+  lastOnboarding: z
+    .object({
+      url: z.string().url().nullable(),
+      createdAt: z.number().int().nullable(),
+    })
+    .nullable(),
+  snapshotUpdatedAt: z.number().int().nullable(),
+  financeSnapshot: FinanceSnapshotSchema.nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+
+export const StripeAccountResponseSchema = z.object({
+  account: StripeAccountOverviewSchema,
+});
+
+export const CreateOnboardingLinkSchema = z.object({
+  returnUrl: z.string().url().optional(),
+  refreshUrl: z.string().url().optional(),
+  collect: z.enum(['eventually_due', 'currently_due']).optional(),
+});
+
+export const StripeOnboardingLinkResponseSchema = z.object({
+  url: z.string().url(),
+  expiresAt: z.number().int(),
+  state: z.string(),
+  returnUrl: z.string().url(),
+  refreshUrl: z.string().url(),
+});
+
+export const FinanceSnapshotResponseSchema = z.object({
+  snapshot: FinanceSnapshotSchema,
+  stale: z.boolean().optional().default(false),
+});
+
+export const ForceRefreshQuerySchema = z.object({
+  forceRefresh: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+});
+
+export const CreatePayoutSchema = z.object({
+  amount: z.number().int().positive('Amount must be greater than zero'),
+  currency: z.string().length(3),
+  method: z.enum(['standard', 'instant']).optional(),
+  statementDescriptor: z.string().max(22).optional(),
+  description: z.string().optional(),
+  metadata: z.record(z.string(), z.string()).optional(),
+});
+
+export const PayoutResponseSchema = z.object({
+  payout: z.object({
+    id: z.string(),
+    amount: z.number().int(),
+    currency: z.string().length(3),
+    status: z.string(),
+    arrivalDate: z.number().int(),
+    created: z.number().int(),
+    method: z.enum(['standard', 'instant']).nullable(),
+    description: z.string().nullable(),
+    statementDescriptor: z.string().nullable(),
+  }),
+  snapshot: FinanceSnapshotSchema.nullable(),
+});
+
 export const PaymentIntentResponseSchema = z.object({
   clientSecret: z.string(),
   id: z.string(),
@@ -386,6 +518,14 @@ export type OrdersResponse = z.infer<typeof OrdersResponseSchema>;
 export type ConfirmPayment = z.infer<typeof ConfirmPaymentSchema>;
 export type PaymentIntentResponse = z.infer<typeof PaymentIntentResponseSchema>;
 export type OrderWithPaymentResponse = z.infer<typeof OrderWithPaymentResponseSchema>;
+export type TenantParams = z.infer<typeof TenantParamsSchema>;
+export type FinanceSnapshotResponse = z.infer<typeof FinanceSnapshotResponseSchema>;
+export type PayoutResponse = z.infer<typeof PayoutResponseSchema>;
+export type FinanceSnapshot = z.infer<typeof FinanceSnapshotSchema>;
+export type StripeAccountOverview = z.infer<typeof StripeAccountOverviewSchema>;
+export type CreateConnectedAccount = z.infer<typeof CreateConnectedAccountSchema>;
+export type CreateOnboardingLink = z.infer<typeof CreateOnboardingLinkSchema>;
+export type CreatePayout = z.infer<typeof CreatePayoutSchema>;
 
 // Inventory schemas
 export const InventorySchema = z.object({

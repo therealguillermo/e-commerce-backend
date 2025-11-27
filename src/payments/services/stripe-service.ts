@@ -32,9 +32,44 @@ export interface PaymentIntentResult {
   clientSecret: string;
 }
 
+export interface CreateConnectedAccountParams {
+  email?: string;
+  businessType?: Stripe.AccountCreateParams.BusinessType;
+  country?: string;
+  metadata?: Record<string, string>;
+  defaultCurrency?: string;
+  capabilities?: Partial<{
+    transfers: boolean;
+    cardPayments: boolean;
+  }>;
+}
+
+export interface CreatePayoutParams {
+  amount: number;
+  currency: string;
+  method?: 'standard' | 'instant';
+  statementDescriptor?: string;
+  description?: string;
+  metadata?: Record<string, string>;
+}
+
+export class StripeApiError extends Error {
+  status: number;
+  detail: string;
+  path: string;
+
+  constructor(status: number, detail: string, path: string) {
+    super(`Stripe API error (${status}) on ${path}`);
+    this.status = status;
+    this.detail = detail;
+    this.path = path;
+  }
+}
+
 export class StripeService {
   private stripe: Stripe;
   private secretKey: string;
+  private apiBase = 'https://api.stripe.com';
 
   constructor(secretKey: string, fetchImpl?: typeof globalThis.fetch) {
     // For Cloudflare Workers, explicitly use the fetch HTTP client
@@ -154,6 +189,116 @@ export class StripeService {
    */
   async getPaymentIntent(paymentIntentId: string): Promise<Stripe.PaymentIntent> {
     return await this.stripe.paymentIntents.retrieve(paymentIntentId);
+  }
+
+  /**
+   * Create a Stripe Standard connected account for the tenant
+   */
+  async createConnectedAccount(
+    params: CreateConnectedAccountParams & { metadata: Record<string, string> }
+  ): Promise<Stripe.Account> {
+    const requestCardPayments = params.capabilities?.cardPayments ?? true;
+    const requestTransfers = params.capabilities?.transfers ?? true;
+
+    const body = new URLSearchParams({
+      type: 'standard',
+    });
+
+    if (params.email) body.append('email', params.email);
+    if (params.country) body.append('country', params.country);
+    if (params.businessType) body.append('business_type', params.businessType);
+    if (params.defaultCurrency) body.append('default_currency', params.defaultCurrency);
+
+    if (requestCardPayments) {
+      body.append('capabilities[card_payments][requested]', 'true');
+    }
+    if (requestTransfers) {
+      body.append('capabilities[transfers][requested]', 'true');
+    }
+
+    Object.entries(params.metadata || {}).forEach(([key, value]) => {
+      body.append(`metadata[${key}]`, value);
+    });
+
+    return await this.stripeFormRequest<Stripe.Account>('/v1/accounts', body);
+  }
+
+  async retrieveConnectedAccount(accountId: string): Promise<Stripe.Account> {
+    return await this.stripeJsonRequest<Stripe.Account>(`/v1/accounts/${accountId}`);
+  }
+
+  async createConnectedAccountLink(params: {
+    accountId: string;
+    refreshUrl: string;
+    returnUrl: string;
+    type?: Stripe.AccountLinkCreateParams.Type;
+    collect?: Stripe.AccountLinkCreateParams.Collect;
+  }): Promise<Stripe.AccountLink> {
+    const body = new URLSearchParams({
+      account: params.accountId,
+      refresh_url: params.refreshUrl,
+      return_url: params.returnUrl,
+      type: params.type ?? 'account_onboarding',
+    });
+
+    if (params.collect) {
+      body.append('collect', params.collect);
+    }
+
+    return await this.stripeFormRequest<Stripe.AccountLink>('/v1/account_links', body);
+  }
+
+  async retrieveAccountBalance(accountId: string): Promise<Stripe.Balance> {
+    return await this.stripeJsonRequest<Stripe.Balance>('/v1/balance', {
+      stripeAccount: accountId,
+    });
+  }
+
+  async listAccountPayouts(accountId: string, limit = 10): Promise<Stripe.ApiList<Stripe.Payout>> {
+    const query = new URLSearchParams({
+      limit: limit.toString(),
+    });
+
+    return await this.stripeJsonRequest<Stripe.ApiList<Stripe.Payout>>(
+      `/v1/payouts?${query.toString()}`,
+      {
+        stripeAccount: accountId,
+      }
+    );
+  }
+
+  async listAccountTransactions(
+    accountId: string,
+    limit = 25
+  ): Promise<Stripe.ApiList<Stripe.BalanceTransaction>> {
+    const query = new URLSearchParams({
+      limit: limit.toString(),
+    });
+
+    return await this.stripeJsonRequest<Stripe.ApiList<Stripe.BalanceTransaction>>(
+      `/v1/balance_transactions?${query.toString()}`,
+      {
+        stripeAccount: accountId,
+      }
+    );
+  }
+
+  async createAccountPayout(accountId: string, params: CreatePayoutParams): Promise<Stripe.Payout> {
+    const body = new URLSearchParams({
+      amount: params.amount.toString(),
+      currency: params.currency.toLowerCase(),
+    });
+
+    if (params.method) body.append('method', params.method);
+    if (params.statementDescriptor) body.append('statement_descriptor', params.statementDescriptor);
+    if (params.description) body.append('description', params.description);
+    Object.entries(params.metadata || {}).forEach(([key, value]) => {
+      body.append(`metadata[${key}]`, value);
+    });
+
+    return await this.stripeFormRequest<Stripe.Payout>('/v1/payouts', body, {
+      stripeAccount: accountId,
+    });
   }
 
   /**
@@ -279,6 +424,63 @@ export class StripeService {
       webCrypto // Web crypto provider for Workers
     );
   }
+
+  private async stripeFormRequest<T>(
+    path: string,
+    body: URLSearchParams,
+    options?: { stripeAccount?: string }
+  ): Promise<T> {
+    return await this.stripeRequest<T>(path, {
+      method: 'POST',
+      body,
+      stripeAccount: options?.stripeAccount,
+    });
+  }
+
+  private async stripeJsonRequest<T>(
+    path: string,
+    options?: { stripeAccount?: string }
+  ): Promise<T> {
+    return await this.stripeRequest<T>(path, {
+      method: 'GET',
+      stripeAccount: options?.stripeAccount,
+    });
+  }
+
+  private async stripeRequest<T>(
+    path: string,
+    options: {
+      method: 'GET' | 'POST';
+      body?: URLSearchParams;
+      stripeAccount?: string;
+    }
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.secretKey}`,
+    };
+
+    if (options.method === 'POST') {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    }
+
+    if (options.stripeAccount) {
+      headers['Stripe-Account'] = options.stripeAccount;
+    }
+
+    const response = await fetch(`${this.apiBase}${path}`, {
+      method: options.method,
+      headers,
+      body: options.body,
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new StripeApiError(response.status, errorText, path);
+    }
+
+    return (await response.json()) as T;
+  }
+
 }
 
 /**

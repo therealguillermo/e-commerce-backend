@@ -13,7 +13,7 @@ import { categories } from './catagories';
 import { images } from './images';
 import { sites } from './sites';
 import { orders } from './orders';
-import { payments, webhooks } from './payments';
+import { payments, webhooks, finance } from './payments';
 import { inventory } from './inventory';
 import { authMiddleware } from './auth/middleware/auth';
 
@@ -90,6 +90,7 @@ app.route('/api/orders', orders);
 app.route('/api/inventory', inventory);
 app.route('/api', payments);
 app.route('/api/webhooks', webhooks);
+app.route('/api/finance', finance);
 
 // Authentication middleware is applied at the route level
 

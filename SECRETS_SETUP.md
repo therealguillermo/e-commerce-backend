@@ -13,11 +13,13 @@ This project uses Stripe API keys and other sensitive configuration. **Never com
    cp wrangler.toml.example wrangler.toml
    ```
 
-2. **Add your Stripe keys to `wrangler.toml`:**
+2. **Add your Stripe keys and onboarding URLs to `wrangler.toml`:**
    ```toml
    [vars]
    STRIPE_SECRET_KEY = "sk_test_your_actual_key_here"
    STRIPE_WEBHOOK_SECRET = "whsec_your_actual_webhook_secret_here"
+   STRIPE_ONBOARDING_RETURN_URL = "https://dashboard.myshopedge.com/onboarding/success"
+   STRIPE_ONBOARDING_REFRESH_URL = "https://dashboard.myshopedge.com/onboarding/retry"
    ```
 
 3. **Verify `wrangler.toml` is in `.gitignore` or doesn't contain secrets:**

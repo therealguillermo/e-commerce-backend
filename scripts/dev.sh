@@ -97,10 +97,22 @@ if ! wrangler d1 list | grep -q "shop-edge-db"; then
     exit 1
 fi
 
+# Apply migrations to local D1 database (ensures schema is up to date)
+print_status "Applying migrations to local D1 database..."
+if wrangler d1 migrations apply shop-edge-db --local &> /dev/null; then
+    print_success "Migrations applied successfully"
+else
+    print_warning "No new migrations to apply (or database already up to date)"
+fi
+
 print_status "Starting development server..."
 print_status "Server will be available at: http://localhost:8787"
-print_status "Local D1 database will be created in .wrangler/state/v3/d1/"
+print_status "Local D1 database persisted to: .wrangler/state/v3/d1/"
 print_status "Drizzle Studio will be available at: https://local.drizzle.studio"
+print_status ""
+print_status "Note: Using --local --persist-to=.wrangler/state to maintain D1 bindings across hot reloads"
+print_status "      This ensures finance endpoints (and all routes) work after code changes"
+print_status ""
 print_status "Press Ctrl+C to stop the server"
 echo ""
 

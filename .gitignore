@@ -122,6 +122,7 @@ build/
 # Cloudflare Workers specific
 .wrangler/
 wrangler.toml.bak
+wrangler.toml
 
 # Environment variables and secrets
 # Note: wrangler.toml is tracked but should NOT contain actual secret values

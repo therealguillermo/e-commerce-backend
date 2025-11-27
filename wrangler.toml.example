@@ -23,4 +23,6 @@ bucket_name = "shop-assets"
 [vars]
 STRIPE_SECRET_KEY = "sk_test_..."        # Replace with your Stripe secret key
 STRIPE_WEBHOOK_SECRET = "whsec_..."      # Replace with your webhook signing secret
+STRIPE_ONBOARDING_RETURN_URL = "http://localhost:3000/finance/onboarding/success"
+STRIPE_ONBOARDING_REFRESH_URL = "http://localhost:3000/finance/onboarding/retry"
 

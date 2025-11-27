@@ -347,3 +347,85 @@ export const processedWebhookEvents = sqliteTable("processed_webhook_events", {
   eventId: text("event_id").primaryKey(), // Stripe event ID (e.g., "evt_1234567890")
   processedAt: integer("processed_at").default(sql`(unixepoch())`).notNull(), // When the event was processed
 });
+
+export type StripeBalanceEntry = {
+  amount: number;
+  currency: string;
+};
+
+export type StripePayoutSnapshot = {
+  id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  arrivalDate: number;
+  created: number;
+  method: 'standard' | 'instant';
+  description?: string | null;
+  statementDescriptor?: string | null;
+};
+
+export type StripeTransactionSnapshot = {
+  id: string;
+  amount: number;
+  currency: string;
+  type: string;
+  created: number;
+  description?: string | null;
+  fee?: number | null;
+  net?: number | null;
+};
+
+export type FinanceSnapshot = {
+  fetchedAt: number;
+  balances: {
+    pending: StripeBalanceEntry[];
+    available: StripeBalanceEntry[];
+    instantAvailable: StripeBalanceEntry[];
+  };
+  payouts: StripePayoutSnapshot[];
+  transactions: StripeTransactionSnapshot[];
+};
+
+export const tenantStripeAccounts = sqliteTable(
+  "tenant_stripe_accounts",
+  {
+    id: text("id").primaryKey(), // uuid
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    stripeAccountId: text("stripe_account_id").notNull(),
+    status: text("status").notNull(),
+    capabilities: text("capabilities", { mode: "json" })
+      .$type<Record<string, string>>()
+      .default({})
+      .notNull(),
+    requirementsCurrentlyDue: text("requirements_currently_due", {
+      mode: "json",
+    })
+      .$type<string[]>()
+      .default([])
+      .notNull(),
+    requirementsDueBy: integer("requirements_due_by"),
+    requirementsDisabledReason: text("requirements_disabled_reason"),
+    lastOnboardingUrl: text("last_onboarding_url"),
+    lastOnboardingCreatedAt: integer("last_onboarding_created_at"),
+    financeSnapshot: text("finance_snapshot", { mode: "json" })
+      .$type<FinanceSnapshot | null>()
+      .default(null),
+    snapshotUpdatedAt: integer("snapshot_updated_at"),
+    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
+    updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
+  },
+  (t) => ({
+    stripeAccountUnique: uniqueIndex(
+      "tenant_stripe_accounts_stripe_account_unique"
+    ).on(t.stripeAccountId),
+    tenantUnique: uniqueIndex("tenant_stripe_accounts_tenant_unique").on(
+      t.tenantId
+    ),
+  })
+);
+
+export type TenantStripeAccount = typeof tenantStripeAccounts.$inferSelect;
+export type NewTenantStripeAccount = typeof tenantStripeAccounts.$inferInsert;
