@@ -429,3 +429,61 @@ export const tenantStripeAccounts = sqliteTable(
 
 export type TenantStripeAccount = typeof tenantStripeAccounts.$inferSelect;
 export type NewTenantStripeAccount = typeof tenantStripeAccounts.$inferInsert;
+
+export const tenantTaxSettings = sqliteTable(
+  "tenant_tax_settings",
+  {
+    id: text("id").primaryKey(), // uuid
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    enabledStates: text("enabled_states", { mode: "json" })
+      .$type<string[]>()
+      .default([])
+      .notNull(), // JSON array of state codes: ["CA", "NY", "TX"]
+    taxCalculationMethod: text("tax_calculation_method")
+      .notNull()
+      .default("manual"), // 'manual' | 'stripe_tax'
+    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
+    updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
+  },
+  (t) => ({
+    tenantTaxSettingsTenantUnique: uniqueIndex(
+      "tenant_tax_settings_tenant_unique"
+    ).on(t.tenantId),
+    taxMethodCheck: check(
+      "tenant_tax_settings_method_check",
+      sql`("tax_calculation_method" IN ('manual', 'stripe_tax'))`
+    ),
+  })
+);
+
+export type TenantTaxSettings = typeof tenantTaxSettings.$inferSelect;
+export type NewTenantTaxSettings = typeof tenantTaxSettings.$inferInsert;
+
+export const tenantPaymentSettings = sqliteTable(
+  "tenant_payment_settings",
+  {
+    id: text("id").primaryKey(), // uuid
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    stripeFeeHandling: text("stripe_fee_handling")
+      .notNull()
+      .default("tenant_absorbs"), // 'tenant_absorbs' | 'customer_pays'
+    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
+    updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
+  },
+  (t) => ({
+    tenantPaymentSettingsTenantUnique: uniqueIndex(
+      "tenant_payment_settings_tenant_unique"
+    ).on(t.tenantId),
+    feeHandlingCheck: check(
+      "tenant_payment_settings_fee_handling_check",
+      sql`("stripe_fee_handling" IN ('tenant_absorbs', 'customer_pays'))`
+    ),
+  })
+);
+
+export type TenantPaymentSettings = typeof tenantPaymentSettings.$inferSelect;
+export type NewTenantPaymentSettings = typeof tenantPaymentSettings.$inferInsert;

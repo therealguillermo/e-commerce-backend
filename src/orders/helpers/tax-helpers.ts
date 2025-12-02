@@ -1,5 +1,63 @@
 import type { Address } from '../../lib/validation/schemas';
 import { getStripeService } from '../../payments/services/stripe-service';
+import type { Database } from '../../lib/database/db';
+import { tenantTaxSettings, tenantPaymentSettings } from '../../db/schema';
+import { eq } from 'drizzle-orm';
+
+/**
+ * Get tenant tax settings, creating default if not exists
+ * 
+ * @param db - Database connection
+ * @param tenantId - Tenant ID
+ * @returns Tenant tax settings
+ */
+export async function getTenantTaxSettings(
+  db: Database,
+  tenantId: string,
+  env?: any
+): Promise<{ enabledStates: string[]; taxCalculationMethod: 'manual' | 'stripe_tax' }> {
+  const settings = await db
+    .select()
+    .from(tenantTaxSettings)
+    .where(eq(tenantTaxSettings.tenantId, tenantId))
+    .limit(1);
+
+  // Default: all US states enabled (backward compatibility)
+  const allUSStates = [
+    'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+    'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
+    'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
+    'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
+    'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC'
+  ];
+
+  if (settings.length > 0 && settings[0]) {
+    let taxMethod = settings[0].taxCalculationMethod || 'stripe_tax';
+    
+    // If Stripe Tax is requested but not available, fall back to manual
+    if (taxMethod === 'stripe_tax' && !env?.STRIPE_SECRET_KEY) {
+      console.warn(`[TAX] Stripe Tax requested but STRIPE_SECRET_KEY not available, falling back to manual`);
+      taxMethod = 'manual';
+    }
+    
+    return {
+      enabledStates: settings[0].enabledStates.length === 0 ? allUSStates : settings[0].enabledStates,
+      taxCalculationMethod: taxMethod as 'manual' | 'stripe_tax',
+    };
+  }
+
+  // Default: Prefer Stripe Tax if Stripe is configured, otherwise manual
+  // Stripe Tax is preferred because it:
+  // 1. Keeps fees off tax (correct behavior)
+  // 2. More accurate tax calculation
+  // 3. Handles tax reporting
+  const defaultMethod = env?.STRIPE_SECRET_KEY ? 'stripe_tax' : 'manual';
+
+  return {
+    enabledStates: allUSStates,
+    taxCalculationMethod: defaultMethod,
+  };
+}
 
 /**
  * Calculate sales tax for an order
@@ -7,10 +65,12 @@ import { getStripeService } from '../../payments/services/stripe-service';
  * Options:
  * 1. Use Stripe Tax API (automatic_tax) - requires Stripe Tax setup
  * 2. Manual calculation based on address (simplified, US-only)
- * 3. Return 0 if tax calculation is not available
+ * 3. Return 0 if tax calculation is not available or state not enabled
  * 
  * @param subtotalCents - Order subtotal in cents
  * @param shippingAddress - Shipping address for tax calculation
+ * @param tenantId - Tenant ID for tax settings lookup
+ * @param db - Database connection
  * @param currencyCode - Currency code (default: USD)
  * @param env - Environment variables (for Stripe service)
  * @returns Tax amount in cents
@@ -18,43 +78,46 @@ import { getStripeService } from '../../payments/services/stripe-service';
 export async function calculateSalesTax(
   subtotalCents: number,
   shippingAddress: Address,
+  tenantId: string,
+  db: Database,
   currencyCode: string = 'USD',
   env?: any
 ): Promise<number> {
-  // If Stripe is configured, try to use Stripe Tax API
-  if (env?.STRIPE_SECRET_KEY) {
+  // Get tenant tax settings
+  const taxSettings = await getTenantTaxSettings(db, tenantId, env);
+
+  // Check if tax should be calculated for this state
+  // Empty array means all states are enabled (default behavior)
+  const stateUpper = shippingAddress.state?.toUpperCase() || '';
+  const isAllStatesEnabled = taxSettings.enabledStates.length === 0;
+  const isStateEnabled = isAllStatesEnabled || taxSettings.enabledStates.includes(stateUpper);
+
+  // If state is not enabled, return 0
+  if (!isStateEnabled) {
+    console.log(`[TAX] State ${stateUpper} not enabled for tenant ${tenantId}, returning 0 tax`);
+    return 0;
+  }
+
+  // If Stripe Tax is configured and enabled, use it
+  if (taxSettings.taxCalculationMethod === 'stripe_tax' && env?.STRIPE_SECRET_KEY) {
     try {
       const stripeService = getStripeService(env);
-      
       // Note: Stripe Tax requires automatic_tax to be enabled on PaymentIntent
-      // For now, we'll use a simplified approach:
-      // - If you have Stripe Tax enabled, it will calculate automatically when creating PaymentIntent
-      // - Otherwise, we'll use manual calculation or return 0
-      
-      // For manual calculation (US states only - simplified)
-      // In production, you should use Stripe Tax API, TaxJar, or Avalara
-      if (shippingAddress.country === 'US' || shippingAddress.country === 'USA') {
-        return calculateUSTax(subtotalCents, shippingAddress.state);
-      }
-      
-      // For other countries, return 0 (you should integrate with a tax service)
-      return 0;
+      // For now, we'll fall back to manual calculation
+      // In the future, you can integrate Stripe Tax API here
+      console.log('[TAX] Stripe Tax method selected, but using manual calculation for now');
     } catch (error) {
-      console.error('[TAX] Error calculating tax with Stripe:', error);
-      // Fall back to manual calculation
-      if (shippingAddress.country === 'US' || shippingAddress.country === 'USA') {
-        return calculateUSTax(subtotalCents, shippingAddress.state);
-      }
-      return 0;
+      console.error('[TAX] Error with Stripe Tax, falling back to manual:', error);
     }
   }
-  
-  // No Stripe configured - use manual calculation for US
+
+  // Manual calculation (US states only - simplified)
+  // In production, you should use Stripe Tax API, TaxJar, or Avalara
   if (shippingAddress.country === 'US' || shippingAddress.country === 'USA') {
     return calculateUSTax(subtotalCents, shippingAddress.state);
   }
-  
-  // Default: no tax
+
+  // For other countries, return 0 (you should integrate with a tax service)
   return 0;
 }
 
@@ -146,7 +209,70 @@ function calculateUSTax(amountCents: number, state: string): number {
 }
 
 /**
- * Calculate Stripe processing fee
+ * Get tenant payment settings, creating default if not exists
+ * 
+ * @param db - Database connection
+ * @param tenantId - Tenant ID
+ * @returns Tenant payment settings
+ */
+export async function getTenantPaymentSettings(
+  db: Database,
+  tenantId: string
+): Promise<{ stripeFeeHandling: 'tenant_absorbs' | 'customer_pays' }> {
+  const settings = await db
+    .select()
+    .from(tenantPaymentSettings)
+    .where(eq(tenantPaymentSettings.tenantId, tenantId))
+    .limit(1);
+
+  if (settings.length > 0 && settings[0]) {
+    return {
+      stripeFeeHandling: (settings[0].stripeFeeHandling || 'tenant_absorbs') as 'tenant_absorbs' | 'customer_pays',
+    };
+  }
+
+  // Default: tenant absorbs fees (backward compatibility)
+  return {
+    stripeFeeHandling: 'tenant_absorbs',
+  };
+}
+
+/**
+ * Calculate Stripe processing fee when customer pays
+ * Accounts for fee being calculated on the total payment amount (circular dependency)
+ * 
+ * Formula: paymentAmount = (orderTotal + 30) / (1 - 0.029)
+ * 
+ * When customer pays fee, Stripe calculates fee on the payment amount.
+ * So: paymentAmount = orderTotal + fee
+ * And: fee = (paymentAmount * 0.029) + 30
+ * Solving: paymentAmount = (orderTotal + 30) / (1 - 0.029)
+ * 
+ * @param orderTotalCents - Order total in cents (subtotal + tax + shipping - discount)
+ * @returns Object with fee amount and final payment amount
+ */
+export function calculateStripeFeeWithCustomerPays(orderTotalCents: number): {
+  feeCents: number;
+  paymentAmountCents: number;
+} {
+  // When customer pays fee, Stripe calculates fee on the payment amount
+  // So: paymentAmount = orderTotal + fee
+  // And: fee = (paymentAmount * 0.029) + 30
+  // Solving: paymentAmount = (orderTotal + 30) / (1 - 0.029)
+  const paymentAmountCents = Math.ceil((orderTotalCents + 30) / 0.971);
+  
+  // Calculate actual fee on the payment amount
+  const feeCents = Math.round(paymentAmountCents * 0.029) + 30;
+  
+  return {
+    feeCents,
+    paymentAmountCents,
+  };
+}
+
+/**
+ * Calculate Stripe processing fee (standard calculation)
+ * Use this when tenant absorbs the fee
  * Standard Stripe fee: 2.9% + $0.30 per transaction
  * 
  * @param amountCents - Transaction amount in cents
@@ -158,4 +284,5 @@ export function calculateStripeFee(amountCents: number): number {
   const flatFee = 30; // $0.30 in cents
   return percentageFee + flatFee;
 }
+
 

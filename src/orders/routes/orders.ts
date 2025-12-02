@@ -25,7 +25,7 @@ import {
 } from '../helpers/order-helpers';
 import { getStripeService } from '../../payments/services/stripe-service';
 import { restoreInventory, deductInventoryOnOrder } from '../helpers/inventory-helpers';
-import { calculateSalesTax } from '../helpers/tax-helpers';
+import { calculateSalesTax, calculateStripeFee, calculateStripeFeeWithCustomerPays, getTenantPaymentSettings, getTenantTaxSettings } from '../helpers/tax-helpers';
 
 const app = new OpenAPIHono();
 
@@ -156,22 +156,88 @@ app.openapi(createOrderRoute, async (c) => {
       0
     );
 
-    // Calculate tax server-side (ignore client-provided tax for security)
-    // If client provides taxCents, we'll still recalculate to ensure accuracy
-    let taxCents: number;
-    try {
-      taxCents = await calculateSalesTax(
-        subtotalCents,
-        body.shippingAddress,
-        currencyCode,
-        c.env
-      );
-      console.log(`[TAX] Calculated tax: ${taxCents} cents for address in ${body.shippingAddress.state}, ${body.shippingAddress.country}`);
-    } catch (error) {
-      console.error('[TAX] Error calculating tax, defaulting to 0:', error);
-      taxCents = 0;
+    // Get tenant tax and payment settings
+    // getTenantTaxSettings will prefer Stripe Tax if Stripe is configured
+    const taxSettings = await getTenantTaxSettings(db, tenantId, c.env);
+    const paymentSettings = await getTenantPaymentSettings(db, tenantId);
+    
+    // Determine if using Stripe Tax API
+    // Stripe Tax is preferred because it keeps fees off tax (correct behavior)
+    const useStripeTax = taxSettings.taxCalculationMethod === 'stripe_tax' && c.env?.STRIPE_SECRET_KEY;
+    
+    if (!useStripeTax && c.env?.STRIPE_SECRET_KEY) {
+      console.warn(`[TAX] Stripe Tax not enabled for tenant ${tenantId}. Consider enabling Stripe Tax to avoid fees on tax.`);
     }
+    
+    let taxCents: number;
+    let stripeFeeCents: number | null = null;
+    let paymentTotalCents: number;
+    
+    if (useStripeTax) {
+      // Using Stripe Tax: Tax is calculated by Stripe, fee is only on product cost
+      // Don't calculate tax here - Stripe will do it
+      taxCents = 0; // Will be updated from Stripe response
+      
+      // Calculate Stripe fee ONLY on subtotal + shipping - discount (NOT including tax)
+      const baseAmountCents = subtotalCents + shippingCents - discountCents;
+      
+      if (paymentSettings.stripeFeeHandling === 'customer_pays') {
+        // Fee calculated on base amount only (no tax)
+        const { feeCents, paymentAmountCents } = calculateStripeFeeWithCustomerPays(baseAmountCents);
+        stripeFeeCents = feeCents;
+        // PaymentIntent amount = base amount + fee (Stripe will add tax automatically)
+        paymentTotalCents = paymentAmountCents;
+        console.log(`[STRIPE_TAX] Customer pays fee on base amount: ${baseAmountCents} cents, fee: ${feeCents} cents, payment base: ${paymentAmountCents} cents (tax will be added by Stripe)`);
+      } else {
+        // Tenant absorbs fee
+        stripeFeeCents = null;
+        // PaymentIntent amount = base amount (Stripe will add tax automatically)
+        paymentTotalCents = baseAmountCents;
+        console.log(`[STRIPE_TAX] Tenant absorbs fee, payment base: ${baseAmountCents} cents (tax will be added by Stripe)`);
+      }
+    } else {
+      // Manual tax calculation (DEPRECATED - Use Stripe Tax instead)
+      // Manual tax has limitations:
+      // - Uses simplified state-level rates only
+      // - Requires careful fee calculation to avoid fees on tax
+      // - No automatic tax reporting
+      // Stripe Tax is preferred and should be used when available
+      console.warn(`[TAX] Using manual tax calculation for tenant ${tenantId}. Consider enabling Stripe Tax for better accuracy and fee handling.`);
+      try {
+        taxCents = await calculateSalesTax(
+          subtotalCents,
+          body.shippingAddress,
+          tenantId,
+          db,
+          currencyCode,
+          c.env
+        );
+        console.log(`[TAX] Calculated tax: ${taxCents} cents for address in ${body.shippingAddress.state}, ${body.shippingAddress.country}`);
+      } catch (error) {
+        console.error('[TAX] Error calculating tax, defaulting to 0:', error);
+        taxCents = 0;
+      }
 
+      const totals = calculateOrderTotals(itemsWithPrices, taxCents, shippingCents, discountCents);
+      
+      // Calculate Stripe fee if customer pays
+      if (paymentSettings.stripeFeeHandling === 'customer_pays') {
+        // Calculate fee on subtotal only (not including tax) to keep costs lower
+        const baseAmountCents = subtotalCents + shippingCents - discountCents;
+        const { feeCents, paymentAmountCents } = calculateStripeFeeWithCustomerPays(baseAmountCents);
+        stripeFeeCents = feeCents;
+        // Payment total = base + fee + tax
+        paymentTotalCents = paymentAmountCents + taxCents;
+        console.log(`[PAYMENT] Customer pays Stripe fee on base: ${baseAmountCents} cents, fee: ${feeCents} cents, tax: ${taxCents} cents, total: ${paymentTotalCents} cents`);
+      } else {
+        // Tenant absorbs - fee calculated later in webhook
+        stripeFeeCents = null;
+        paymentTotalCents = totals.totalCents;
+        console.log(`[PAYMENT] Tenant absorbs Stripe fee`);
+      }
+    }
+    
+    // Calculate totals for order record (use calculated tax or 0 if Stripe Tax)
     const totals = calculateOrderTotals(itemsWithPrices, taxCents, shippingCents, discountCents);
 
     // Generate order number
@@ -201,7 +267,7 @@ app.openapi(createOrderRoute, async (c) => {
       notes: body.notes ?? null,
       stripePaymentIntentId: null,
       paymentStatus: null,
-      stripeFeeCents: null, // Will be populated when payment succeeds
+      stripeFeeCents: stripeFeeCents, // Set if customer pays, otherwise null (will be populated in webhook if tenant absorbs)
       createdAt: now,
       updatedAt: now,
       cancelledAt: null,
@@ -265,41 +331,141 @@ app.openapi(createOrderRoute, async (c) => {
         console.log('[STRIPE] Stripe service initialized successfully');
         
         console.log('[STRIPE] Creating PaymentIntent with params:', {
-          amount: totals.totalCents,
+          amount: paymentTotalCents,
           currency: currencyCode,
-          metadata: { orderId, orderNumber, tenantId, siteId: body.siteId }
+          metadata: { orderId, orderNumber, tenantId, siteId: body.siteId },
+          stripeFeeHandling: paymentSettings.stripeFeeHandling,
+          stripeFeeCents: stripeFeeCents
         });
         
-        // Create PaymentIntent with shipping address for Stripe Tax (if enabled)
-        // Note: We calculate tax ourselves, but Stripe Tax can be enabled for automatic tax collection/reporting
-        paymentIntent = await stripeService.createPaymentIntent({
-          amount: totals.totalCents,
-          currency: currencyCode,
-          metadata: {
-            orderId,
-            orderNumber,
-            tenantId,
-            siteId: body.siteId,
-          },
-          // Enable automatic tax if you have Stripe Tax configured
-          // This is optional - you can enable it in your Stripe dashboard
-          automaticTax: {
-            enabled: false, // Set to true if you have Stripe Tax enabled
-          },
-          // Include shipping address (required if automatic_tax is enabled)
-          // Stripe requires shipping[name] when shipping address is provided
-          shipping: {
-            name: body.customerName, // Required by Stripe when shipping address is provided
-            address: {
-              line1: body.shippingAddress.street,
-              ...(body.shippingAddress.street2 ? { line2: body.shippingAddress.street2 } : {}),
-              city: body.shippingAddress.city,
-              state: body.shippingAddress.state,
-              postal_code: body.shippingAddress.zip,
-              country: body.shippingAddress.country,
+        // Create PaymentIntent
+        // If using Stripe Tax: amount is base (subtotal + shipping - discount + fee if customer pays)
+        // Stripe will automatically add tax to the final charge
+        // If using manual tax: amount includes everything (subtotal + tax + shipping - discount + fee if customer pays)
+        try {
+          paymentIntent = await stripeService.createPaymentIntent({
+            amount: paymentTotalCents,
+            currency: currencyCode,
+            metadata: {
+              orderId,
+              orderNumber,
+              tenantId,
+              siteId: body.siteId,
             },
-          },
-        });
+            // Enable Stripe Tax if tenant has it configured
+            automaticTax: {
+              enabled: useStripeTax,
+            },
+            // Include shipping address (required if automatic_tax is enabled)
+            // Stripe requires shipping[name] when shipping address is provided
+            shipping: {
+              name: body.customerName, // Required by Stripe when shipping address is provided
+              address: {
+                line1: body.shippingAddress.street,
+                ...(body.shippingAddress.street2 ? { line2: body.shippingAddress.street2 } : {}),
+                city: body.shippingAddress.city,
+                state: body.shippingAddress.state,
+                postal_code: body.shippingAddress.zip,
+                country: body.shippingAddress.country,
+              },
+            },
+          });
+          
+          // If using Stripe Tax, update tax amount from PaymentIntent response
+          // Note: We'll need to retrieve the PaymentIntent to get the tax amount
+          // For now, we'll update it in the webhook when payment succeeds
+          if (useStripeTax) {
+            console.log(`[STRIPE_TAX] PaymentIntent created with automatic tax, tax will be calculated by Stripe`);
+          }
+        } catch (stripeError: any) {
+          // Check if error is due to Stripe Tax not being enabled
+          const errorMessage = stripeError?.message || '';
+          const isStripeTaxError = errorMessage.includes('automatic_tax') || 
+                                   errorMessage.includes('parameter_unknown');
+          
+          if (useStripeTax && isStripeTaxError) {
+            // Stripe Tax was requested but isn't enabled in Stripe account
+            // Fall back to manual tax calculation
+            console.error(`[STRIPE_TAX] Stripe Tax not enabled in Stripe account. Falling back to manual tax calculation.`);
+            console.error(`[STRIPE_TAX] To enable Stripe Tax: Go to Stripe Dashboard → Settings → Tax and enable Stripe Tax`);
+            
+            // Recalculate with manual tax
+            try {
+              const manualTaxCents = await calculateSalesTax(
+                subtotalCents,
+                body.shippingAddress,
+                tenantId,
+                db,
+                currencyCode,
+                c.env
+              );
+              
+              const manualTotals = calculateOrderTotals(itemsWithPrices, manualTaxCents, shippingCents, discountCents);
+              
+              // Recalculate payment total with manual tax
+              let manualPaymentTotalCents: number;
+              if (paymentSettings.stripeFeeHandling === 'customer_pays') {
+                const baseAmountCents = subtotalCents + shippingCents - discountCents;
+                const { feeCents, paymentAmountCents } = calculateStripeFeeWithCustomerPays(baseAmountCents);
+                manualPaymentTotalCents = paymentAmountCents + manualTaxCents;
+                stripeFeeCents = feeCents;
+              } else {
+                manualPaymentTotalCents = manualTotals.totalCents;
+              }
+              
+              // Update order with manual tax
+              await db
+                .update(orders)
+                .set({
+                  taxCents: manualTaxCents,
+                  totalCents: manualTotals.totalCents,
+                  stripeFeeCents: stripeFeeCents,
+                })
+                .where(eq(orders.id, orderId));
+              
+              // Update local order object
+              orderWithPaymentStatus.taxCents = manualTaxCents;
+              orderWithPaymentStatus.totalCents = manualTotals.totalCents;
+              orderWithPaymentStatus.stripeFeeCents = stripeFeeCents;
+              paymentTotalCents = manualPaymentTotalCents;
+              
+              // Try creating PaymentIntent again without Stripe Tax
+              paymentIntent = await stripeService.createPaymentIntent({
+                amount: manualPaymentTotalCents,
+                currency: currencyCode,
+                metadata: {
+                  orderId,
+                  orderNumber,
+                  tenantId,
+                  siteId: body.siteId,
+                },
+                automaticTax: {
+                  enabled: false, // Disable Stripe Tax
+                },
+                shipping: {
+                  name: body.customerName,
+                  address: {
+                    line1: body.shippingAddress.street,
+                    ...(body.shippingAddress.street2 ? { line2: body.shippingAddress.street2 } : {}),
+                    city: body.shippingAddress.city,
+                    state: body.shippingAddress.state,
+                    postal_code: body.shippingAddress.zip,
+                    country: body.shippingAddress.country,
+                  },
+                },
+              });
+              
+              console.log(`[TAX] Falled back to manual tax: ${manualTaxCents} cents`);
+            } catch (fallbackError) {
+              console.error('[TAX] Error in fallback to manual tax:', fallbackError);
+              // Continue without PaymentIntent - order is still created
+              throw stripeError; // Re-throw original error
+            }
+          } else {
+            // Some other Stripe error - re-throw it
+            throw stripeError;
+          }
+        }
 
         console.log('[STRIPE] PaymentIntent created successfully:', {
           id: paymentIntent.id,
@@ -338,8 +504,10 @@ app.openapi(createOrderRoute, async (c) => {
     }
 
     // Return order (with or without payment intent)
+    // Include paymentTotalCents so frontend knows the actual amount to charge
     const response: any = {
       order: orderWithPaymentStatus,
+      paymentTotalCents: paymentTotalCents, // Final amount including Stripe fee if customer pays
     };
 
     if (paymentIntent) {

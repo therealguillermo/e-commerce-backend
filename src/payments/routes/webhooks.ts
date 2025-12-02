@@ -158,51 +158,86 @@ async function handlePaymentIntentSucceeded(
     throw new Error(`Payment intent ID mismatch for order ${orderId}`);
   }
 
+  // Check if Stripe Tax was used (automatic_tax enabled)
+  const usedStripeTax = paymentIntent.automatic_tax?.enabled === true;
+  let taxCentsFromStripe: number | null = null;
+  
+  if (usedStripeTax && paymentIntent.amount_details?.tax_amount) {
+    // Extract tax amount from Stripe Tax
+    taxCentsFromStripe = paymentIntent.amount_details.tax_amount;
+    console.log(`[WEBHOOK] Stripe Tax was used, tax amount: ${taxCentsFromStripe} cents`);
+  }
+  
   // Verify amount matches
-  if (order.totalCents !== paymentIntent.amount) {
-    console.error(
-      '[WEBHOOK] Payment amount mismatch:',
-      paymentIntent.amount,
-      'expected:',
-      order.totalCents
-    );
-    // Still process, but log the discrepancy
+  // If using Stripe Tax: PaymentIntent amount includes tax automatically
+  // If customer pays Stripe fee: PaymentIntent amount = base + fee + tax (if Stripe Tax)
+  // If tenant absorbs fee: PaymentIntent amount = base + tax (if Stripe Tax) or order.totalCents (manual tax)
+  // Note: Amount verification is complex with Stripe Tax, so we'll be lenient
+  if (!usedStripeTax) {
+    const expectedPaymentAmount = order.stripeFeeCents 
+      ? order.totalCents + order.stripeFeeCents 
+      : order.totalCents;
+    
+    if (expectedPaymentAmount !== paymentIntent.amount) {
+      console.error(
+        '[WEBHOOK] Payment amount mismatch:',
+        paymentIntent.amount,
+        'expected:',
+        expectedPaymentAmount,
+        '(order total:',
+        order.totalCents,
+        ', fee:',
+        order.stripeFeeCents,
+        ')'
+      );
+      // Still process, but log the discrepancy
+    }
+  } else {
+    console.log(`[WEBHOOK] Stripe Tax enabled, PaymentIntent amount: ${paymentIntent.amount} cents (includes tax)`);
   }
 
   // Calculate and capture Stripe fees
   // Stripe fees: 2.9% + $0.30 per transaction
-  // We calculate this for accounting purposes (fees are absorbed, not passed to customer)
-  let stripeFeeCents: number | null = null;
-  try {
-    // Try to get actual fee from charge if available
-    if (paymentIntent.latest_charge && typeof paymentIntent.latest_charge === 'string') {
-      // The charge object contains the actual fee, but we need to retrieve it
-      // For now, calculate based on standard Stripe fee structure
-      stripeFeeCents = calculateStripeFee(paymentIntent.amount);
-      console.log(`[WEBHOOK] Calculated Stripe fee: ${stripeFeeCents} cents for amount: ${paymentIntent.amount} cents`);
-    } else {
-      // Calculate estimated fee if charge not available yet
-      stripeFeeCents = calculateStripeFee(paymentIntent.amount);
-      console.log(`[WEBHOOK] Estimated Stripe fee: ${stripeFeeCents} cents for amount: ${paymentIntent.amount} cents`);
+  // If customer already paid the fee (stripeFeeCents is set), use that value
+  // If tenant absorbs the fee (stripeFeeCents is null), calculate from order total
+  let stripeFeeCents: number | null = order.stripeFeeCents;
+  
+  if (stripeFeeCents === null) {
+    // Tenant absorbs fee - calculate from order total (not PaymentIntent amount)
+    // PaymentIntent amount might include fee if customer paid, so use order.totalCents
+    try {
+      stripeFeeCents = calculateStripeFee(order.totalCents);
+      console.log(`[WEBHOOK] Tenant absorbs fee: calculated ${stripeFeeCents} cents from order total ${order.totalCents} cents`);
+    } catch (error) {
+      console.error('[WEBHOOK] Error calculating Stripe fee:', error);
+      // Calculate estimated fee as fallback
+      stripeFeeCents = calculateStripeFee(order.totalCents);
     }
-  } catch (error) {
-    console.error('[WEBHOOK] Error calculating Stripe fee:', error);
-    // Calculate estimated fee as fallback
-    stripeFeeCents = calculateStripeFee(paymentIntent.amount);
+  } else {
+    // Customer already paid the fee - use the existing value
+    console.log(`[WEBHOOK] Customer paid Stripe fee: ${stripeFeeCents} cents (already set)`);
   }
 
   const now = Math.floor(Date.now() / 1000);
 
-  // Update order status and fee
+  // Update order status, fee, and tax (if Stripe Tax was used)
   try {
+    const updateData: any = {
+      paymentStatus: 'succeeded',
+      status: 'processing',
+      stripeFeeCents, // Update fee (either keep existing or set calculated value)
+      updatedAt: now,
+    };
+    
+    // If Stripe Tax was used, update tax amount from Stripe's calculation
+    if (taxCentsFromStripe !== null) {
+      updateData.taxCents = taxCentsFromStripe;
+      console.log(`[WEBHOOK] Updating order tax from Stripe Tax: ${taxCentsFromStripe} cents`);
+    }
+    
     await db
       .update(orders)
-      .set({
-        paymentStatus: 'succeeded',
-        status: 'processing',
-        stripeFeeCents,
-        updatedAt: now,
-      })
+      .set(updateData)
       .where(eq(orders.id, orderId));
 
     // Note: Inventory is now deducted on order creation, not on payment success

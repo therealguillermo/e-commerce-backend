@@ -500,6 +500,7 @@ export const PaymentIntentResponseSchema = z.object({
 export const OrderWithPaymentResponseSchema = z.object({
   order: OrderSchema,
   paymentIntent: PaymentIntentResponseSchema.optional(),
+  paymentTotalCents: z.number().int().min(0), // Final payment amount (includes Stripe fee if customer pays)
 });
 
 // Type exports
@@ -577,3 +578,39 @@ export type InventoryResponse = z.infer<typeof InventoryResponseSchema>;
 export type InventoriesResponse = z.infer<typeof InventoriesResponseSchema>;
 export type GetInventoriesQuery = z.infer<typeof GetInventoriesQuerySchema>;
 export type GetInventoryParams = z.infer<typeof GetInventoryParamsSchema>;
+
+// Tenant Tax Settings schemas
+export const TenantTaxSettingsSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  enabledStates: z.array(z.string().length(2)), // Array of state codes: ["CA", "NY", "TX"]
+  taxCalculationMethod: z.enum(['manual', 'stripe_tax']),
+  createdAt: z.number().int().positive(),
+  updatedAt: z.number().int().positive(),
+});
+
+export const UpdateTenantTaxSettingsSchema = z.object({
+  enabledStates: z.array(z.string().length(2)).optional(), // Array of state codes
+  taxCalculationMethod: z.enum(['manual', 'stripe_tax']).optional(),
+});
+
+export const TenantTaxSettingsResponseSchema = z.object({
+  settings: TenantTaxSettingsSchema,
+});
+
+// Tenant Payment Settings schemas
+export const TenantPaymentSettingsSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  stripeFeeHandling: z.enum(['tenant_absorbs', 'customer_pays']),
+  createdAt: z.number().int().positive(),
+  updatedAt: z.number().int().positive(),
+});
+
+export const UpdateTenantPaymentSettingsSchema = z.object({
+  stripeFeeHandling: z.enum(['tenant_absorbs', 'customer_pays']),
+});
+
+export const TenantPaymentSettingsResponseSchema = z.object({
+  settings: TenantPaymentSettingsSchema,
+});
