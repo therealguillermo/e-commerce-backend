@@ -167,6 +167,33 @@ export const CategoriesResponseSchema = z.object({
   total: z.number().int().min(0).optional(),
 });
 
+// Showcase schemas
+export const ShowcaseSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  siteId: z.string().uuid(),
+  imageIds: z.array(z.string().uuid()), // Array of image UUIDs
+  createdAt: z.number().int().positive(),
+  updatedAt: z.number().int().positive(),
+});
+
+export const CreateShowcaseSchema = z.object({
+  siteId: z.string().uuid('Invalid site ID format'),
+  imageIds: z.array(z.string().uuid('Invalid image ID format')).default([]), // Array of image UUIDs
+});
+
+export const UpdateShowcaseSchema = z.object({
+  imageIds: z.array(z.string().uuid('Invalid image ID format')).optional(), // Array of image UUIDs
+});
+
+export const GetShowcaseQuerySchema = z.object({
+  siteId: z.string().uuid('Invalid site ID format'),
+});
+
+export const ShowcaseResponseSchema = z.object({
+  showcase: ShowcaseSchema,
+});
+
 export const ErrorResponseSchema = z.object({
   error: z.string(),
   details: z.string().optional(),
@@ -199,6 +226,11 @@ export type ProductResponse = z.infer<typeof ProductResponseSchema>;
 export type ProductsResponse = z.infer<typeof ProductsResponseSchema>;
 export type CategoryResponse = z.infer<typeof CategoryResponseSchema>;
 export type CategoriesResponse = z.infer<typeof CategoriesResponseSchema>;
+export type Showcase = z.infer<typeof ShowcaseSchema>;
+export type CreateShowcase = z.infer<typeof CreateShowcaseSchema>;
+export type UpdateShowcase = z.infer<typeof UpdateShowcaseSchema>;
+export type GetShowcaseQuery = z.infer<typeof GetShowcaseQuerySchema>;
+export type ShowcaseResponse = z.infer<typeof ShowcaseResponseSchema>;
 export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 

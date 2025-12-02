@@ -159,6 +159,21 @@ export const productImages = sqliteTable("product_images", {
   position: integer("position").default(0).notNull(),
 });
 
+export const showcases = sqliteTable(
+  "showcases",
+  {
+    id: text("id").primaryKey(), // uuid
+    tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    imageIds: text("image_ids", { mode: "json" }).$type<string[]>().default([]).notNull(), // Array of image UUIDs
+    createdAt: integer("created_at").default(sql`(unixepoch())`).notNull(),
+    updatedAt: integer("updated_at").default(sql`(unixepoch())`).notNull(),
+  },
+  (t) => ({
+    showcasesSiteUnique: uniqueIndex("showcases_site_unique").on(t.siteId), // One showcase per site
+  })
+);
+
 // Layer D — Media
 export const images = sqliteTable(
   "images",
