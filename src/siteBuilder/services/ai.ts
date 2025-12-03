@@ -40,6 +40,9 @@ export async function generateSiteConfig(
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY not configured. Please set it in your environment variables or wrangler secrets.');
   }
+  
+  // Debug: Log API key prefix for troubleshooting (without exposing full key)
+  console.log('[OpenAI] API key configured:', apiKey ? `${apiKey.substring(0, 7)}...` : 'missing');
 
   // Build system prompt with enhanced schema documentation
   const systemPrompt = buildEnhancedSystemPrompt();
@@ -68,8 +71,23 @@ export async function generateSiteConfig(
     });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`OpenAI API error: ${response.status} ${error}`);
+      const errorText = await response.text();
+      console.error(`[OpenAI] API error ${response.status}:`, errorText);
+      
+      // Try to parse error JSON for better error messages
+      let errorMessage = `OpenAI API error: ${response.status}`;
+      try {
+        const errorJson = JSON.parse(errorText);
+        if (errorJson.error?.message) {
+          errorMessage = `OpenAI API error: ${response.status} ${errorJson.error.message}`;
+        } else {
+          errorMessage = `OpenAI API error: ${response.status} ${errorText}`;
+        }
+      } catch {
+        errorMessage = `OpenAI API error: ${response.status} ${errorText}`;
+      }
+      
+      throw new Error(errorMessage);
     }
 
     const data = await response.json();

@@ -5,20 +5,15 @@ import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import { generateSiteConfig } from '../services/ai';
 import { getSiteConfig, updateSiteConfig, verifySiteOwnership } from '../services/siteConfig';
-import { authMiddleware, enforceTenantIsolation } from '../../auth/middleware/auth';
+import { requireAuth } from '../../auth/helpers/auth-helper';
 import { createDb } from '../../lib/database/db';
 import { products, categories } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 import { broadcastConfigUpdate } from './preview';
-import { chatRateLimit } from '../middleware/rateLimit';
 
 const app = new OpenAPIHono();
 
-// Apply authentication middleware
-app.use('*', authMiddleware);
-app.use('*', enforceTenantIsolation);
-// Apply rate limiting to chat endpoint
-app.use('*', chatRateLimit);
+// Note: Authentication is applied manually per route (consistent with products/categories pattern)
 
 // Route: POST /api/sites/:siteId/builder/chat
 const chatRoute = createRoute({
@@ -93,15 +88,38 @@ const chatRoute = createRoute({
       },
       description: 'Internal server error',
     },
+    503: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+            details: z.string().optional(),
+          }),
+        },
+      },
+      description: 'Service unavailable - OpenAI quota exceeded',
+    },
   },
 });
 
 // Route implementation
 app.openapi(chatRoute, async (c) => {
   try {
+    // Apply authentication manually (consistent with products/categories pattern)
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    const userTenantId = user.tenantId;
+    
+    // Note: Rate limiting removed for now to match manual auth pattern
+    // Can be re-added later if needed using inline rate limit check
+    
     const { siteId } = c.req.valid('param');
     const { prompt, conversationHistory } = c.req.valid('json');
-    const userTenantId = c.get('userTenantId');
 
     // Verify site ownership
     const isOwner = await verifySiteOwnership(c.env, siteId, userTenantId);
@@ -131,7 +149,7 @@ app.openapi(chatRoute, async (c) => {
       {
         currentConfig,
         userPrompt: prompt,
-        conversationHistory,
+        ...(conversationHistory && { conversationHistory }),
         siteMetadata: {
           siteId,
           tenantId: userTenantId,
@@ -168,6 +186,17 @@ app.openapi(chatRoute, async (c) => {
           error: 'AI service not configured. Please set OPENAI_API_KEY in environment variables.',
         },
         500
+      );
+    }
+
+    // Handle OpenAI quota/billing errors
+    if (error.message?.includes('insufficient_quota') || error.message?.includes('429')) {
+      return c.json(
+        {
+          error: 'OpenAI API quota exceeded. Please check your OpenAI account billing and add credits.',
+          details: 'Visit https://platform.openai.com/account/billing to add payment method or credits.',
+        },
+        503
       );
     }
 

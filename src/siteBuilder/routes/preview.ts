@@ -8,9 +8,8 @@ import { authMiddleware, enforceTenantIsolation } from '../../auth/middleware/au
 
 const app = new OpenAPIHono();
 
-// Apply authentication middleware
-app.use('*', authMiddleware);
-app.use('*', enforceTenantIsolation);
+// Note: We don't apply authMiddleware here because EventSource doesn't support custom headers
+// Authentication is handled manually in the route handler to support token query param
 
 // Simple in-memory store for SSE connections
 // In production, you'd use Durable Objects or Cloudflare's D1/KV for multi-instance support
@@ -58,17 +57,31 @@ app.get('/sites/:siteId/builder/preview', async (c) => {
         c.set('userTenantId', userTenantId);
       }
     } catch (error) {
-      // Token invalid, will fall through to auth middleware check
+      // Token invalid
+      return c.json({ error: 'Invalid or expired token' }, 401);
     }
   }
   
-  // If no token in query, use auth middleware (for direct API calls)
+  // If no token in query, check Authorization header (for direct API calls)
   if (!userTenantId) {
-    userTenantId = c.get('userTenantId');
+    const authHeader = c.req.header('Authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const { verifyAccessToken } = await import('../../auth/utils/auth');
+        const token = authHeader.substring(7);
+        const payload = await verifyAccessToken(token);
+        if (payload) {
+          userTenantId = payload.tenantId;
+          c.set('userTenantId', userTenantId);
+        }
+      } catch (error) {
+        return c.json({ error: 'Invalid or expired token' }, 401);
+      }
+    }
   }
 
   if (!userTenantId) {
-    return c.json({ error: 'Authentication required' }, 401);
+    return c.json({ error: 'Authentication required. Provide token in query param (?token=...) or Authorization header.' }, 401);
   }
 
   // Verify site ownership

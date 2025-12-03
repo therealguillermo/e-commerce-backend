@@ -5,13 +5,11 @@ import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import { getSiteConfig, updateSiteConfig, verifySiteOwnership } from '../services/siteConfig';
 import { siteConfigSchema, type SiteConfig } from '../schema.zod';
-import { authMiddleware, enforceTenantIsolation } from '../../auth/middleware/auth';
+import { requireAuth } from '../../auth/helpers/auth-helper';
 
 const app = new OpenAPIHono();
 
-// Apply authentication middleware to all routes
-app.use('*', authMiddleware);
-app.use('*', enforceTenantIsolation);
+// Note: Authentication is applied manually per route (consistent with products/categories pattern)
 
 // Route: GET /api/sites/:siteId/config
 const getSiteConfigRoute = createRoute({
@@ -126,8 +124,17 @@ const updateSiteConfigRoute = createRoute({
 // Route implementations
 app.openapi(getSiteConfigRoute, async (c) => {
   try {
+    // Apply authentication manually (consistent with products/categories pattern)
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    const userTenantId = user.tenantId;
+    
     const { siteId } = c.req.valid('param');
-    const userTenantId = c.get('userTenantId');
 
     // Verify site ownership
     const isOwner = await verifySiteOwnership(c.env, siteId, userTenantId);
@@ -145,9 +152,18 @@ app.openapi(getSiteConfigRoute, async (c) => {
 
 app.openapi(updateSiteConfigRoute, async (c) => {
   try {
+    // Apply authentication manually (consistent with products/categories pattern)
+    const authHeader = c.req.header('Authorization');
+    
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return c.json({ error: 'Authorization header missing or invalid' }, 401);
+    }
+    
+    const user = await requireAuth(c);
+    const userTenantId = user.tenantId;
+    
     const { siteId } = c.req.valid('param');
     const configData = c.req.valid('json');
-    const userTenantId = c.get('userTenantId');
 
     // Verify site ownership
     const isOwner = await verifySiteOwnership(c.env, siteId, userTenantId);

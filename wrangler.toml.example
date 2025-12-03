@@ -26,3 +26,8 @@ STRIPE_WEBHOOK_SECRET = "whsec_..."      # Replace with your webhook signing sec
 STRIPE_ONBOARDING_RETURN_URL = "http://localhost:3000/finance/onboarding/success"
 STRIPE_ONBOARDING_REFRESH_URL = "http://localhost:3000/finance/onboarding/retry"
 
+# OpenAI Configuration (for local development)
+# Get your API key from: https://platform.openai.com/api-keys
+# For production, use: wrangler secret put OPENAI_API_KEY
+OPENAI_API_KEY = "sk-..."  # Replace with your actual OpenAI API key
+
