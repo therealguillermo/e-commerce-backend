@@ -204,15 +204,24 @@ Once set up, your typical development workflow will be:
 ### **Authentication**
 | Method | Endpoint | Description | Auth Required |
 |--------|----------|-------------|---------------|
-| `POST` | `/api/auth/register` | Register new tenant and user | ❌ No |
 | `POST` | `/api/auth/login` | Login with email/password | ❌ No |
+| `POST` | `/api/auth/refresh` | Refresh access token | ❌ No |
+| `POST` | `/api/auth/logout` | Logout (client-side token invalidation) | ✅ Yes |
 | `GET` | `/api/auth/me` | Get current user info | ✅ Yes |
+| `POST` | `/api/auth/change-password` | Change user password | ✅ Yes |
 
 ### **Tenant Management**
 | Method | Endpoint | Description | Auth Required |
 |--------|----------|-------------|---------------|
+| `POST` | `/api/tenants/register` | Register new tenant and owner user | ❌ No |
 | `GET` | `/api/tenants/{id}` | Get tenant information | ✅ Yes |
-| `PUT` | `/api/tenants/{id}` | Update tenant settings | ✅ Yes |
+| `PUT` | `/api/tenants/{id}` | Update tenant information (owner only) | ✅ Yes |
+| `GET` | `/api/tenants/{id}/users` | List tenant users (admin/owner only) | ✅ Yes |
+| `POST` | `/api/tenants/{id}/users` | Create tenant user (admin/owner only) | ✅ Yes |
+| `GET` | `/api/tenants/{id}/tax-settings` | Get tax settings | ✅ Yes |
+| `PUT` | `/api/tenants/{id}/tax-settings` | Update tax settings | ✅ Yes |
+| `GET` | `/api/tenants/{id}/payment-settings` | Get payment settings | ✅ Yes |
+| `PUT` | `/api/tenants/{id}/payment-settings` | Update payment settings | ✅ Yes |
 
 ### **Site Management**
 | Method | Endpoint | Description | Auth Required |
@@ -228,25 +237,44 @@ Once set up, your typical development workflow will be:
 |--------|----------|-------------|---------------|
 | `GET` | `/api/products` | Get all products for a tenant | ❌ **Public** |
 | `GET` | `/api/products/{id}` | Get specific product | ❌ **Public** |
-| `POST` | `/api/products` | Create new product | ✅ **Owner Only** |
-| `PUT` | `/api/products/{id}` | Update product | ✅ **Owner Only** |
-| `DELETE` | `/api/products/{id}` | Delete product | ✅ **Owner Only** |
+| `POST` | `/api/products` | Create new product | ✅ Yes |
+| `PUT` | `/api/products/{id}` | Update product | ✅ Yes |
+| `DELETE` | `/api/products/{id}` | Delete product | ✅ Yes |
 
 ### **Categories API (Public Read, Authenticated Write)**
 | Method | Endpoint | Description | Auth Required |
 |--------|----------|-------------|---------------|
 | `GET` | `/api/categories` | Get all categories for a site | ❌ **Public** |
 | `GET` | `/api/categories/{id}` | Get specific category | ❌ **Public** |
-| `POST` | `/api/categories` | Create new category | ✅ **Owner Only** |
-| `PUT` | `/api/categories/{id}` | Update category | ✅ **Owner Only** |
-| `DELETE` | `/api/categories/{id}` | Delete category | ✅ **Owner Only** |
+| `GET` | `/api/categories/hierarchy/{siteId}` | Get category hierarchy tree | ❌ **Public** |
+| `POST` | `/api/categories` | Create new category | ✅ Yes |
+| `PUT` | `/api/categories/{id}` | Update category | ✅ Yes |
+| `DELETE` | `/api/categories/{id}` | Delete category | ✅ Yes |
 
-### **Images API (Authenticated)**
+### **Images API**
 | Method | Endpoint | Description | Auth Required |
 |--------|----------|-------------|---------------|
 | `POST` | `/api/images` | Upload image | ✅ Yes |
-| `GET` | `/api/images/{id}` | Get image | ✅ Yes |
-| `DELETE` | `/api/images/{id}` | Delete image | ✅ Yes |
+| `GET` | `/api/images` | List images for tenant/site | ✅ Yes |
+| `GET` | `/api/images/raw/{id}` | Get raw image bytes (public) | ❌ **Public** |
+| `DELETE` | `/api/images/{id}` | Delete image (if not referenced) | ✅ Yes |
+
+### **Inventory API (Authenticated)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/api/inventory` | List inventory records | ✅ Yes |
+| `GET` | `/api/inventory/{productId}` | Get inventory for product | ✅ Yes |
+| `POST` | `/api/inventory` | Create inventory record | ✅ Yes |
+| `PUT` | `/api/inventory/{productId}` | Update inventory record | ✅ Yes |
+
+### **Showcases API**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/api/showcases` | Get showcase by site ID | ❌ **Public** |
+| `GET` | `/api/showcases/{id}` | Get showcase by ID | ❌ **Public** |
+| `POST` | `/api/showcases` | Create showcase | ✅ Yes |
+| `PUT` | `/api/showcases/{id}` | Update showcase | ✅ Yes |
+| `DELETE` | `/api/showcases/{id}` | Delete showcase | ✅ Yes |
 
 ### **Orders API (Authenticated)**
 | Method | Endpoint | Description | Auth Required |
@@ -260,7 +288,26 @@ Once set up, your typical development workflow will be:
 ### **Payments API (Authenticated)**
 | Method | Endpoint | Description | Auth Required |
 |--------|----------|-------------|---------------|
-| `POST` | `/api/orders/{id}/payments/confirm` | Confirm payment with Stripe | ✅ Yes |
+| `POST` | `/api/orders/{id}/payments/confirm` | Confirm payment with Stripe | ❌ No |
+| `POST` | `/api/orders/{id}/payments/mock` | Mock payment (dev only) | ❌ No |
+
+### **Tenant Finance API (Authenticated)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `POST` | `/api/finance/tenants/{tenantId}/account` | Create/get Stripe connected account | ✅ Yes (admin/owner) |
+| `GET` | `/api/finance/tenants/{tenantId}/account` | Get Stripe account info | ✅ Yes (admin/owner) |
+| `POST` | `/api/finance/tenants/{tenantId}/account/onboarding-link` | Generate onboarding link | ✅ Yes (admin/owner) |
+| `GET` | `/api/finance/tenants/{tenantId}/financials` | Get financial snapshot | ✅ Yes (admin/owner) |
+| `POST` | `/api/finance/tenants/{tenantId}/payouts` | Create payout | ✅ Yes (admin/owner) |
+
+### **Site Builder API (Authenticated)**
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/api/sites/{siteId}/config` | Get site configuration | ✅ Yes |
+| `PUT` | `/api/sites/{siteId}/config` | Update site configuration | ✅ Yes |
+| `POST` | `/api/sites/{siteId}/builder/chat` | AI-powered site config generation | ✅ Yes |
+| `GET` | `/api/sites/{siteId}/builder/preview` | SSE preview stream | ✅ Yes |
+| `GET` | `/sites/{siteId}/*` | Public storefront rendering | ❌ **Public** |
 
 ### **Webhooks**
 | Method | Endpoint | Description | Auth Required |
@@ -455,20 +502,33 @@ shop-edge/
 │   │   └── schema.ts          # Database schema definitions
 │   ├── lib/
 │   │   ├── database/          # Database connection utilities
-│   │   ├── validation/        # Zod schemas for validation
+│   │   ├── validation/       # Zod schemas for validation
 │   │   └── images/            # Image handling utilities
+│   ├── auth/                  # Authentication & authorization
+│   │   ├── routes/            # Auth API routes
+│   │   ├── middleware/        # Auth middleware
+│   │   ├── helpers/          # Auth helper functions
+│   │   └── utils/            # Auth utilities (JWT, password)
+│   ├── tenants/               # Tenant management
+│   │   └── routes/            # Tenant & settings routes
+│   ├── sites/                 # Site management
+│   ├── products/              # Product management
+│   ├── catagories/            # Category management
+│   ├── images/                # Image upload/management
+│   ├── inventory/             # Inventory management
+│   ├── showcases/             # Image showcase management
 │   ├── orders/                # Order management
 │   │   ├── routes/            # Order API routes
 │   │   └── helpers/           # Order processing helpers
 │   ├── payments/              # Payment processing
-│   │   ├── routes/            # Payment API routes
+│   │   ├── routes/            # Payment & finance routes
 │   │   └── services/          # Stripe service wrapper
-│   ├── products/              # Product management
-│   ├── categories/            # Category management
-│   ├── sites/                 # Site management
-│   ├── tenants/               # Tenant management
-│   ├── auth/                  # Authentication & authorization
-│   └── images/                # Image upload/management
+│   ├── siteBuilder/           # Site builder & storefront
+│   │   ├── routes/            # Config, chat, preview, storefront
+│   │   ├── services/          # AI & config services
+│   │   └── renderer/          # HTML rendering
+│   ├── test/                  # Test files
+│   ├── types/                  # TypeScript type definitions
 │   └── index.ts               # Main application entry point
 ├── drizzle/                   # Database migrations
 ├── dist/                      # Build output (generated)

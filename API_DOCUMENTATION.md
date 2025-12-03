@@ -70,6 +70,8 @@ Content-Type: application/json
 
 **Authentication**: None required
 
+**Note**: This endpoint is part of the tenants module, not the auth module.
+
 **Request Body:**
 ```json
 {
@@ -243,12 +245,23 @@ Content-Type: application/json
 }
 ```
 
+**Password Requirements:**
+- Minimum 8 characters
+- At least one uppercase letter
+- At least one lowercase letter
+- At least one number
+- At least one special character (@$!%*?&)
+
 **Response (200):**
 ```json
 {
   "message": "Password changed successfully"
 }
 ```
+
+**Error Responses:**
+- `401`: Current password is incorrect
+- `400`: New password doesn't meet requirements
 
 ---
 
@@ -356,6 +369,113 @@ Content-Type: application/json
     "email": "newuser@company.com",
     "role": "staff",
     "createdAt": 1705312200
+  }
+}
+```
+
+#### 5. Get Tax Settings
+```http
+GET /api/tenants/{tenantId}/tax-settings
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Response (200):**
+```json
+{
+  "settings": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "enabledStates": ["CA", "NY", "TX"],
+    "taxCalculationMethod": "manual" | "stripe_tax",
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 6. Update Tax Settings
+```http
+PUT /api/tenants/{tenantId}/tax-settings
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Request Body:**
+```json
+{
+  "enabledStates": ["CA", "NY"],
+  "taxCalculationMethod": "manual" | "stripe_tax"
+}
+```
+
+**Response (200):**
+```json
+{
+  "settings": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "enabledStates": ["CA", "NY"],
+    "taxCalculationMethod": "stripe_tax",
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 7. Get Payment Settings
+```http
+GET /api/tenants/{tenantId}/payment-settings
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Response (200):**
+```json
+{
+  "settings": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "stripeFeeHandling": "tenant_absorbs" | "customer_pays",
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 8. Update Payment Settings
+```http
+PUT /api/tenants/{tenantId}/payment-settings
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Request Body:**
+```json
+{
+  "stripeFeeHandling": "tenant_absorbs" | "customer_pays"
+}
+```
+
+**Response (200):**
+```json
+{
+  "settings": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "stripeFeeHandling": "customer_pays",
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
   }
 }
 ```
@@ -829,10 +949,12 @@ Authorization: Bearer <access_token>
 #### 6. Get Category Hierarchy
 ```http
 GET /api/categories/hierarchy/{siteId}
-Authorization: Bearer <access_token>
 ```
 
-**Authentication**: Required
+**Authentication**: Not required (Public endpoint)
+
+**Path Parameters:**
+- `siteId` (path, UUID): Site ID
 
 **Response (200):**
 ```json
@@ -860,6 +982,8 @@ Authorization: Bearer <access_token>
   ]
 }
 ```
+
+**Note**: Returns only root categories (categories without parents) at the top level, with nested children arrays.
 
 ---
 
@@ -909,8 +1033,8 @@ Authorization: Bearer <access_token>
 **Parameters:**
 - `tenantId` (query, required): Tenant UUID
 - `siteId` (query, optional): Site UUID to filter by
-- `limit` (query, optional): Number of images to return
-- `offset` (query, optional): Number of images to skip
+- `limit` (query, optional): Number of images to return (default: 50)
+- `offset` (query, optional): Number of images to skip (default: 0)
 
 **Response (200):**
 ```json
@@ -930,17 +1054,48 @@ Authorization: Bearer <access_token>
 }
 ```
 
-#### 3. Get Raw Image
+#### 3. Get Raw Image (Public)
 ```http
 GET /api/images/raw/{id}
+```
+
+**Authentication**: Not required (Public endpoint)
+
+**Path Parameters:**
+- `id` (path, UUID): Image ID
+
+**Response (200):**
+- Content-Type: `image/jpeg` (or appropriate image type)
+- Body: Raw image bytes
+- Headers: Cache-Control, CORS headers included
+
+**Error Responses:**
+- `404`: Image not found
+
+#### 4. Delete Image
+```http
+DELETE /api/images/{id}
 Authorization: Bearer <access_token>
 ```
 
 **Authentication**: Required
 
+**Path Parameters:**
+- `id` (path, UUID): Image ID
+
 **Response (200):**
-- Content-Type: `image/jpeg` (or appropriate image type)
-- Body: Raw image bytes
+```json
+{
+  "message": "Image deleted successfully",
+  "deleted": true
+}
+```
+
+**Error Responses:**
+- `400`: Image is still in use (referenced by product or site)
+- `404`: Image not found
+
+**Note**: Image deletion is prevented if the image is referenced by products or site settings.
 
 ---
 
@@ -1036,7 +1191,10 @@ Content-Type: application/json
 }
 ```
 
-**Note**: If Stripe is not configured, `paymentIntent` will be `null` and `paymentStatus` will be `"unpaid"`.
+**Note**: 
+- If Stripe is not configured, `paymentIntent` will be `null` and `paymentStatus` will be `"unpaid"`.
+- All prices are calculated server-side from database. Frontend must NOT send prices in the request.
+- Inventory is automatically deducted when order is created (if inventory tracking is enabled).
 
 #### 2. Get Single Order
 ```http
@@ -1224,6 +1382,640 @@ Stripe-Signature: <signature>
 ```
 
 **Note**: This endpoint verifies the Stripe webhook signature before processing events.
+
+---
+
+### Inventory Endpoints
+
+#### 1. List Inventory Records
+```http
+GET /api/inventory?siteId={siteId}&productId={productId}&limit={limit}&offset={offset}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Query Parameters:**
+- `siteId` (optional, UUID): Filter by site ID
+- `productId` (optional, UUID): Filter by product ID
+- `limit` (optional, number): Maximum number of records (default: 50)
+- `offset` (optional, number): Number of records to skip (default: 0)
+
+**Response (200):**
+```json
+{
+  "inventories": [
+    {
+      "id": "uuid",
+      "tenantId": "uuid",
+      "siteId": "uuid",
+      "productId": "uuid",
+      "quantity": 100,
+      "safetyStock": 10
+    }
+  ],
+  "total": 1
+}
+```
+
+#### 2. Get Inventory for Product
+```http
+GET /api/inventory/{productId}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Path Parameters:**
+- `productId` (path, UUID): Product ID
+
+**Response (200):**
+```json
+{
+  "inventory": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "siteId": "uuid",
+    "productId": "uuid",
+    "quantity": 100,
+    "safetyStock": 10
+  }
+}
+```
+
+**Note**: `quantity = -1` means unlimited inventory. If no inventory record exists, product is treated as unlimited.
+
+#### 3. Create Inventory Record
+```http
+POST /api/inventory
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "siteId": "uuid",
+  "productId": "uuid",
+  "quantity": 100,
+  "safetyStock": 0
+}
+```
+
+**Response (201):**
+```json
+{
+  "inventory": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "siteId": "uuid",
+    "productId": "uuid",
+    "quantity": 100,
+    "safetyStock": 0
+  }
+}
+```
+
+#### 4. Update Inventory Record
+```http
+PUT /api/inventory/{productId}
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "quantity": 150,
+  "safetyStock": 15
+}
+```
+
+**Response (200):**
+```json
+{
+  "inventory": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "siteId": "uuid",
+    "productId": "uuid",
+    "quantity": 150,
+    "safetyStock": 15
+  }
+}
+```
+
+---
+
+### Showcases Endpoints
+
+#### 1. Get Showcase by Site ID
+```http
+GET /api/showcases?siteId={siteId}
+```
+
+**Authentication**: Not required (Public endpoint)
+
+**Query Parameters:**
+- `siteId` (required, UUID): Site ID
+
+**Response (200):**
+```json
+{
+  "showcase": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "siteId": "uuid",
+    "imageIds": ["uuid1", "uuid2"],
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 2. Get Showcase by ID
+```http
+GET /api/showcases/{id}
+```
+
+**Authentication**: Not required (Public endpoint)
+
+**Response (200):**
+```json
+{
+  "showcase": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "siteId": "uuid",
+    "imageIds": ["uuid1", "uuid2"],
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 3. Create Showcase
+```http
+POST /api/showcases
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "siteId": "uuid",
+  "imageIds": ["uuid1", "uuid2"]
+}
+```
+
+**Response (201):**
+```json
+{
+  "showcase": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "siteId": "uuid",
+    "imageIds": ["uuid1", "uuid2"],
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+**Note**: Each site can only have one showcase. Returns 409 if showcase already exists.
+
+#### 4. Update Showcase
+```http
+PUT /api/showcases/{id}
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:**
+```json
+{
+  "imageIds": ["uuid1", "uuid2", "uuid3"]
+}
+```
+
+**Response (200):**
+```json
+{
+  "showcase": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "siteId": "uuid",
+    "imageIds": ["uuid1", "uuid2", "uuid3"],
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 5. Delete Showcase
+```http
+DELETE /api/showcases/{id}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Response (200):**
+```json
+{
+  "message": "Showcase deleted successfully"
+}
+```
+
+---
+
+### Site Builder Endpoints
+
+#### 1. Get Site Configuration
+```http
+GET /api/sites/{siteId}/config
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+
+**Path Parameters:**
+- `siteId` (path, UUID): Site ID
+
+**Response (200):**
+```json
+{
+  "config": {
+    "version": 1,
+    "theme": "light",
+    "header": { ... },
+    "footer": { ... },
+    "pages": [ ... ]
+  }
+}
+```
+
+**Note**: Returns default template if no configuration exists.
+
+#### 2. Update Site Configuration
+```http
+PUT /api/sites/{siteId}/config
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Request Body:** Complete `SiteConfig` object (validated with Zod schema)
+
+**Response (200):**
+```json
+{
+  "config": { ... }
+}
+```
+
+#### 3. AI Chat for Site Builder
+```http
+POST /api/sites/{siteId}/builder/chat
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+
+**Rate Limiting**: 10 requests per minute
+
+**Request Body:**
+```json
+{
+  "prompt": "Add a testimonials section after the hero",
+  "conversationHistory": [
+    {
+      "role": "user",
+      "content": "Create a homepage with hero section"
+    },
+    {
+      "role": "assistant",
+      "content": "Created homepage with hero section"
+    }
+  ]
+}
+```
+
+**Response (200):**
+```json
+{
+  "config": { ... },
+  "message": "Added testimonials section after hero section",
+  "reasoning": "Created new testimonials section while preserving all existing sections"
+}
+```
+
+**Note**: Requires `OPENAI_API_KEY` environment variable. Uses GPT-4o model.
+
+#### 4. Live Preview (SSE)
+```http
+GET /api/sites/{siteId}/builder/preview?token={access_token}
+```
+
+**Authentication**: Required (supports token query parameter for EventSource)
+
+**Response**: `text/event-stream`
+
+**Event Types:**
+- `initial`: Initial configuration sent on connection
+- `config-updated`: Broadcast when configuration changes
+- `ping`: Keep-alive ping every 30 seconds
+
+#### 5. Public Storefront
+```http
+GET /sites/{siteId}/*
+```
+
+**Authentication**: Not required (Public endpoint)
+
+**Path Parameters:**
+- `siteId` (path, UUID): Site ID
+- `*` (path): Page path (e.g., `/`, `/shop`, `/about`)
+
+**Response**: `text/html` - Fully rendered HTML page
+
+**Note**: Renders complete storefront from SiteConfig with header, sections, footer, and inline styles.
+
+---
+
+### Tenant Finance Endpoints
+
+#### 1. Create/Get Stripe Connected Account
+```http
+POST /api/finance/tenants/{tenantId}/account
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Request Body (optional):**
+```json
+{
+  "email": "tenant@example.com",
+  "country": "US",
+  "businessType": "company",
+  "defaultCurrency": "USD"
+}
+```
+
+**Response (200/201):**
+```json
+{
+  "account": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "stripeAccountId": "acct_1234567890",
+    "status": "pending" | "active" | "limited" | "restricted" | "review",
+    "chargesEnabled": false,
+    "payoutsEnabled": false,
+    "detailsSubmitted": false,
+    "capabilities": {},
+    "requirements": {
+      "currentlyDue": [],
+      "disabledReason": null,
+      "dueBy": null
+    },
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 2. Get Stripe Account Info
+```http
+GET /api/finance/tenants/{tenantId}/account?refresh={true|false}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Query Parameters:**
+- `refresh` (optional, boolean): Force refresh from Stripe API
+
+**Response (200):**
+```json
+{
+  "account": {
+    "id": "uuid",
+    "tenantId": "uuid",
+    "stripeAccountId": "acct_1234567890",
+    "status": "active",
+    "chargesEnabled": true,
+    "payoutsEnabled": true,
+    "detailsSubmitted": true,
+    "capabilities": {
+      "card_payments": "active",
+      "transfers": "active"
+    },
+    "requirements": { ... },
+    "lastOnboarding": {
+      "url": "https://connect.stripe.com/...",
+      "createdAt": 1234567890
+    },
+    "financeSnapshot": { ... },
+    "snapshotUpdatedAt": 1234567890,
+    "createdAt": 1234567890,
+    "updatedAt": 1234567890
+  }
+}
+```
+
+#### 3. Generate Onboarding Link
+```http
+POST /api/finance/tenants/{tenantId}/account/onboarding-link
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Request Body (optional):**
+```json
+{
+  "returnUrl": "https://example.com/return",
+  "refreshUrl": "https://example.com/refresh",
+  "collect": "currently_due"
+}
+```
+
+**Response (200):**
+```json
+{
+  "url": "https://connect.stripe.com/setup/...",
+  "expiresAt": 1234567890,
+  "state": "uuid",
+  "returnUrl": "https://example.com/return?stripe_onboarding_state=uuid&stripe_onboarding_phase=return",
+  "refreshUrl": "https://example.com/refresh?stripe_onboarding_state=uuid&stripe_onboarding_phase=refresh"
+}
+```
+
+#### 4. Get Financial Snapshot
+```http
+GET /api/finance/tenants/{tenantId}/financials?forceRefresh={true|false}
+Authorization: Bearer <access_token>
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Response (200):**
+```json
+{
+  "snapshot": {
+    "fetchedAt": 1234567890,
+    "balances": {
+      "pending": [{"amount": 10000, "currency": "USD"}],
+      "available": [{"amount": 50000, "currency": "USD"}],
+      "instantAvailable": []
+    },
+    "payouts": [
+      {
+        "id": "po_1234567890",
+        "amount": 30000,
+        "currency": "USD",
+        "status": "paid",
+        "arrivalDate": 1234567890,
+        "created": 1234567890,
+        "method": "standard"
+      }
+    ],
+    "transactions": [
+      {
+        "id": "txn_1234567890",
+        "amount": 10000,
+        "currency": "USD",
+        "type": "charge",
+        "created": 1234567890,
+        "description": "Order payment",
+        "fee": 329,
+        "net": 9671
+      }
+    ]
+  },
+  "stale": false
+}
+```
+
+**Note**: Snapshot is cached for 5 minutes. Set `forceRefresh=true` to bypass cache.
+
+#### 5. Create Payout
+```http
+POST /api/finance/tenants/{tenantId}/payouts
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+**Authentication**: Required
+**Authorization**: Admin or Owner role required
+
+**Request Body:**
+```json
+{
+  "amount": 10000,
+  "currency": "USD",
+  "method": "standard" | "instant",
+  "statementDescriptor": "Payout",
+  "description": "Monthly payout"
+}
+```
+
+**Response (200):**
+```json
+{
+  "payout": {
+    "id": "po_1234567890",
+    "amount": 10000,
+    "currency": "USD",
+    "status": "pending",
+    "arrivalDate": 1234567890,
+    "created": 1234567890,
+    "method": "standard",
+    "description": "Monthly payout"
+  },
+  "snapshot": { ... }
+}
+```
+
+---
+
+### Payments Endpoints
+
+**Note**: Payment confirmation endpoints are public (no authentication required) to allow frontend Stripe.js integration.
+
+#### 1. Confirm Payment
+```http
+POST /api/orders/{id}/payments/confirm
+Content-Type: application/json
+```
+
+**Authentication**: Not required (public endpoint)
+
+**Request Body:**
+```json
+{
+  "paymentIntentId": "pi_..."
+}
+```
+
+**Response (200):**
+```json
+{
+  "order": {
+    "id": "order-uuid",
+    "paymentStatus": "succeeded",
+    "stripePaymentIntentId": "pi_..."
+  },
+  "message": "Payment confirmed successfully"
+}
+```
+
+#### 2. Mock Payment (Development Only)
+```http
+POST /api/orders/{id}/payments/mock
+Content-Type: application/json
+```
+
+**Authentication**: Not required (public endpoint)
+
+**Request Body:**
+```json
+{
+  "success": true
+}
+```
+
+**Response (200):**
+```json
+{
+  "order": {
+    "id": "order-uuid",
+    "status": "processing",
+    "paymentStatus": "succeeded"
+  }
+}
+```
+
+**Note**: Only available when `ENVIRONMENT === 'development'` or `STRIPE_SECRET_KEY` is not set.
 
 ---
 
