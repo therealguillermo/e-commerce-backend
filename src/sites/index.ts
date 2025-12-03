@@ -311,6 +311,17 @@ app.openapi(createSiteRoute, async (c) => {
     // Insert the site first
     await db.insert(sites).values(newSite);
     
+    // Seed default site config template
+    try {
+      const { updateSiteConfig } = await import('../siteBuilder/services/siteConfig');
+      const { minimalStoreTemplate } = await import('../siteBuilder/templates');
+      const defaultConfig = minimalStoreTemplate();
+      await updateSiteConfig(c.env, newSite.id, userTenantId, defaultConfig);
+    } catch (configError) {
+      // Log but don't fail site creation if config seeding fails
+      console.error('Failed to seed site config:', configError);
+    }
+    
     // Create default "Main" category for the site
     // Note: We use sequential inserts instead of transactions because 
     // Cloudflare D1 local mode doesn't support SQL transactions via Drizzle

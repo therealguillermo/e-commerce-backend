@@ -18,6 +18,10 @@ import { inventory } from './inventory';
 import { tenantSettings } from './tenants/routes/tenant-settings';
 import { showcases } from './showcases/routes/showcases';
 import { authMiddleware } from './auth/middleware/auth';
+import siteBuilderConfig from './siteBuilder/routes/config';
+import siteBuilderChat from './siteBuilder/routes/chat';
+import siteBuilderPreview from './siteBuilder/routes/preview';
+import siteBuilderStorefront from './siteBuilder/routes/storefront';
 
 const app = new OpenAPIHono();
 
@@ -95,6 +99,12 @@ app.route('/api/webhooks', webhooks);
 app.route('/api/finance', finance);
 app.route('/api', tenantSettings);
 app.route('/api/showcases', showcases);
+
+// Site Builder routes
+app.route('/api', siteBuilderConfig);
+app.route('/api', siteBuilderChat);
+app.route('/api', siteBuilderPreview);
+app.route('/', siteBuilderStorefront); // Public storefront routes
 
 // Authentication middleware is applied at the route level
 
